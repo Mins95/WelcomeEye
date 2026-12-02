@@ -18,6 +18,8 @@ If you use the optional Companion notification blueprint, re-import the beta blu
 
 ## Validation
 
+The Linux WebRTC checks use the TLS libraries shipped with the tested Home Assistant Core release. An isolated Python environment using cryptography 51.0.0 and pyOpenSSL 26.5.1 timed out during the WebRTC data-channel test on x86-64 and ARM64.
+
 Automated checks use a simulated R001 press and verify the resulting JPEG on disk. The WebRTC runtime check sends synthetic video between two local peers with a delayed network candidate. A separate browser test simulates a late TURN relay. A physical R001 press, video over an external TURN relay and attachment delivery to a phone still need confirmation on this beta.
 
 ## Roll back
