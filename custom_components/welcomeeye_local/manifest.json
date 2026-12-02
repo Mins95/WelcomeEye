@@ -22,5 +22,5 @@
     "aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.9/aiortc-1.17.0%2Bwelcomeeye.crc1-py3-none-any.whl#sha256=93117f47740d4783196edbeb225973dab49b588b41aa034d4a092e689a7e819c",
     "firebase-messaging==0.4.5"
   ],
-  "version": "0.4.9"
+  "version": "0.4.10-beta.1"
 }

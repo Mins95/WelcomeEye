@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.10-beta.1 - 2026-12-02
+
+- The WelcomeEye card sends its WebRTC offer while the browser is still gathering connection candidates. A TURN relay discovered later can reach the viewer that opened the session.
+- On a Connect 2 R001 with one entrance and automatic ring capture enabled, a local press reported on channel 0 can now save the entrance photo. Ring automations still receive channel 0. Two-panel installations keep their configured ring mapping.
+- Home Assistant Repairs warns when the media directory selected for new photos is missing. Restore the directory or choose another under **Reconfigure → Photo management**.
+- If you use the optional Companion notification blueprint, re-import the beta version to match each attachment to the selected intercom and entrance. [Install, test and roll back](docs/release-0410-beta1.md).
+
 ## 0.4.9 - 2026-11-27
 
 - Update the WebRTC player to aiortc 1.17.0 with native CRC32C. This release includes upstream fixes for media renegotiation, replacing a track and reporting RTP statistics.
