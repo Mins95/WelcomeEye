@@ -1225,6 +1225,10 @@
     }
   },
   "issues": {
+    "photo_media_source_missing": {
+      "title": "Stockage des photos indisponible pour {name}",
+      "description": "Le dossier média choisi pour ce visiophone ne figure plus dans Home Assistant. Rétablissez cette source média ou ouvrez les [paramètres WelcomeEye](/config/integrations/integration/welcomeeye_local#config_entry={config_entry}) et choisissez une destination dans Reconfigurer → Gestion des photos. Les nouvelles photos pourront être enregistrées dès qu’une destination sera disponible."
+    },
     "connect3_tls_certificate_changed": {
       "title": "Vérifier la confiance TLS du WelcomeEye",
       "fix_flow": {

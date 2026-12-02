@@ -1225,6 +1225,10 @@
     }
   },
   "issues": {
+    "photo_media_source_missing": {
+      "title": "Almacenamiento de fotos no disponible para {name}",
+      "description": "La carpeta multimedia seleccionada para este videoportero ya no figura en Home Assistant. Restaura la fuente multimedia o abre los [ajustes de WelcomeEye](/config/integrations/integration/welcomeeye_local#config_entry={config_entry}) y elige un destino en Reconfigurar → Gestión de fotos. Podrán guardarse nuevas fotos cuando haya un destino disponible."
+    },
     "connect3_tls_certificate_changed": {
       "title": "Revisar la confianza TLS de WelcomeEye",
       "fix_flow": {

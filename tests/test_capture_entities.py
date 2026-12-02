@@ -79,6 +79,21 @@ class ManualSnapshotTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.hub.consumers)
         self.assertEqual(self.events[-1][0], 'welcomeeye_local.snapshot_saved')
 
+    async def test_r001_channel_zero_emits_immediate_ring_then_photo_on_disk(self):
+        ring = self.hub.ring_image
+        ring.entity_id = 'image.fixture_last_ring'
+        ring.set_enabled(True)
+        ring.delay_seconds = 0
+        self.hub._ring(SimpleNamespace(channel=0))
+        self.assertEqual(self.events, [('welcomeeye_local.ring',
+            {'entry_id': 'fixture', 'channel': 0, 'ring_sequence': 1})])
+        await asyncio.wait_for(ring._task, 10)
+        event_name, photo = self.events[1]
+        self.assertEqual(event_name, 'welcomeeye_local.ring_image')
+        self.assertEqual(photo['ring_sequence'], 1)
+        self.assertEqual((Path(self.temp.name) / photo['filename']).read_bytes(), self.jpeg)
+        self.assertEqual(len(self.events), 2)
+
     async def test_live_with_audio_and_microphone_reuses_media_and_requires_new_frame(self):
         for consumer in ('viewer', 'audio', 'microphone'):
             await self.hub.acquire(consumer)

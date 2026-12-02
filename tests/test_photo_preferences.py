@@ -2,14 +2,37 @@
 import json
 from types import SimpleNamespace
 import unittest
+from unittest.mock import Mock
 
 from load_integration import load, ROOT
 from test_connect3_config import flow
+from test_connect3_tls_runtime import repairs_module
 
 settings = load('photo_settings')
 
 
 class PreferenceValidationTests(unittest.TestCase):
+    def test_removed_media_source_raises_scoped_repair_until_reconfigured(self):
+        repairs = repairs_module()
+        repairs.ir = Mock()
+        hass = SimpleNamespace(config=SimpleNamespace(media_dirs={'local': '/media'}))
+        entry = SimpleNamespace(entry_id='id1', title='Front door',
+            data={'photo_media_source': 'old_mount'}, async_on_unload=Mock())
+        repairs.async_check_photo_destination(hass, entry)
+        issue_id = 'photo_media_source_missing_id1'
+        args, kwargs = repairs.ir.async_create_issue.call_args
+        self.assertEqual(args, (hass, 'welcomeeye_local', issue_id))
+        self.assertEqual(kwargs['translation_key'], 'photo_media_source_missing')
+        self.assertNotIn('old_mount', str(kwargs))
+        self.assertEqual(entry.data['photo_media_source'], 'old_mount')
+        cleanup, = entry.async_on_unload.call_args.args
+        cleanup()
+        repairs.ir.async_delete_issue.assert_called_once_with(hass, 'welcomeeye_local', issue_id)
+        for source in ('local', ''):
+            entry.data['photo_media_source'] = source
+            repairs.async_check_photo_destination(hass, entry)
+        repairs.ir.async_create_issue.assert_called_once()
+
     def test_defaults_and_invalid_persisted_values_preserve_safe_defaults(self):
         self.assertTrue(settings.show_photo_library({}))
         self.assertFalse(settings.show_photo_library({'show_photo_library': False}))

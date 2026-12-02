@@ -373,6 +373,7 @@ class AsyncTests(unittest.IsolatedAsyncioTestCase):
                     WelcomeEyeHub=lambda h,e:real_hub, _preload_dns_types=lambda:None,
                     AuthenticationError=AuthenticationError, ConfigEntryAuthFailed=RuntimeError,
                     photo_manager=lambda h: types.SimpleNamespace(attach=AsyncMock(),detach=AsyncMock()),
+                    async_check_photo_destination=Mock(),
                     ensure_panel=AsyncMock(),
                     ConfigEntryNotReady=RuntimeError, PLATFORMS=[], EVENT_HOMEASSISTANT_STOP='stop')
                 exec(compile(ast.fix_missing_locations(ast.Module([fn],type_ignores=[])),

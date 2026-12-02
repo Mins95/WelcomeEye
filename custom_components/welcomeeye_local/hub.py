@@ -416,6 +416,10 @@ class WelcomeEyeHub:
             # Local reportAlarm selectors vary by firmware. Two outdoor panels
             # need explicit attribution from the raw values of physical presses.
             channel = secondary.ring_photo_channel(message.channel)
+        elif message.channel == 0:
+            # Some R001s report 0 for their sole entrance. Keep the wire
+            # selector on the ring event for existing automations.
+            channel = 1 if self.entry.data.get('second_channel_enabled') is not True else None
         else:
             channel = 1 if message.channel in (1, 16) else None
         self._request_ring_photo(channel, message)

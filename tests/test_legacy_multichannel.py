@@ -216,6 +216,15 @@ class LegacyChannelTests(unittest.IsolatedAsyncioTestCase):
                 self.hub._ring(SimpleNamespace(channel=17))
                 self.secondary.ring_image.request.assert_not_called()
                 self.hub.ring_image.request.assert_not_called()
+                self.hub._ring(SimpleNamespace(channel=0))
+                self.secondary.ring_image.request.assert_not_called()
+                self.hub.ring_image.request.assert_not_called()
+                # With two panels even selector 0 may belong to the second.
+                self.entry.data['observed_ring_inputs'] = {
+                    'binding': legacy.profile_binding(self.entry.data), 'selectors': [16, 0]}
+                self.hub._ring(SimpleNamespace(channel=0))
+                self.secondary.ring_image.request.assert_called_once()
+                self.hub.ring_image.request.assert_not_called()
             self.entry.data['observed_ring_inputs'] = {
                 'binding': legacy.profile_binding(self.entry.data), 'selectors': [16, 2]}
             for channel in (16, 2, 17, 99):

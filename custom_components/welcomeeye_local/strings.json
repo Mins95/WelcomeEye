@@ -1225,6 +1225,10 @@
     }
   },
   "issues": {
+    "photo_media_source_missing": {
+      "title": "Photo storage unavailable for {name}",
+      "description": "Home Assistant no longer lists the media folder selected for this intercom. Restore the media source or open [WelcomeEye settings](/config/integrations/integration/welcomeeye_local#config_entry={config_entry}) and choose a destination under Reconfigure → Photo management. New photos can be saved once a destination is available."
+    },
     "connect3_tls_certificate_changed": {
       "title": "Review WelcomeEye TLS trust",
       "fix_flow": {

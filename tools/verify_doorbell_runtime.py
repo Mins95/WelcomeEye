@@ -7,6 +7,7 @@ import asyncio
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import faulthandler
+from hashlib import sha256
 import importlib.metadata
 import logging
 from pathlib import Path
@@ -206,7 +207,8 @@ async def verify_blueprint(hass, entry, root):
         received.append(dict(call.data))
 
     hass.services.async_register('notify', 'mobile_app_offline_fixture', receive)
-    filename = 'WelcomeEye/welcomeeye_abcdef012345/2026-11-05/2026-11-05_11-00-00_ring_1.jpg'
+    folder = 'welcomeeye_' + sha256(entry.entry_id.encode()).hexdigest()[:12] + '_channel_2'
+    filename = f'WelcomeEye/{folder}/2026-11-05/2026-11-05_11-00-00_ring_1.jpg'
     media = 'media-source://welcomeeye_local/My%20photos/' + filename
     attributes = {'channel': 2, 'ring_sequence': 1, 'capture_status': 'ready',
         'captured_at': datetime.now(timezone.utc).isoformat(), 'filename': filename, 'media_content_id': media}

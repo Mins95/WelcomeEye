@@ -1,4 +1,4 @@
-"""Connect 3 TLS Repairs route back to the existing approval config flow."""
+"""Report WelcomeEye configuration problems in Home Assistant Repairs."""
 import voluptuous as vol
 
 from homeassistant.components import repairs as repairs_platform
@@ -13,6 +13,19 @@ TLS_ISSUE_PREFIX = 'connect3_tls_trust_'
 TLS_REASONS = frozenset(('certificate_changed', 'system_ca_failed', 'endpoint_changed', 'certificate_expired'))
 TLS_ENDPOINTS = frozenset(('cgi', 'media', 'both'))
 _FLOW_TYPE = getattr(repairs_platform, 'FlowType', None)
+
+
+def async_check_photo_destination(hass, entry):
+    """Warn when migration removed the media source selected for this entry."""
+    source = entry.data.get('photo_media_source')
+    if not source or source in hass.config.media_dirs:
+        return
+    issue_id = f'photo_media_source_missing_{entry.entry_id}'
+    ir.async_create_issue(hass, DOMAIN, issue_id,
+        is_fixable=False, is_persistent=False, severity=ir.IssueSeverity.WARNING,
+        translation_key='photo_media_source_missing',
+        translation_placeholders={'config_entry': entry.entry_id, 'name': entry.title})
+    entry.async_on_unload(lambda: ir.async_delete_issue(hass, DOMAIN, issue_id))
 
 
 def tls_issue_id(entry_id):

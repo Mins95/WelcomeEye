@@ -15,6 +15,7 @@ from .connect3.hub import Connect3Hub
 from .photo_library import manager as photo_manager
 from .photo_api import async_setup_photos, ensure_panel, remove_panel_if_empty
 from .localization import refresh_generated_output_names
+from .repairs import async_check_photo_destination
 
 PLATFORMS = [Platform.CAMERA, Platform.BINARY_SENSOR, Platform.SENSOR, Platform.BUTTON, Platform.IMAGE, Platform.SWITCH, Platform.EVENT]
 
@@ -113,6 +114,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
         await photo_manager(hass).attach(hub)
         await ensure_panel(hass)
+        async_check_photo_destination(hass, entry)
     except BaseException:
         await photo_manager(hass).detach(entry.entry_id)
         remove_panel_if_empty(hass)

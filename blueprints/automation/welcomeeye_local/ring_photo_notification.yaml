@@ -80,13 +80,15 @@ conditions:
       {% set sequence = ring.get('ring_sequence') %}
       {% set media = ring.get('media_content_id') %}
       {% set valid_image = selected_image is string and selected_image is match('^image[.][a-z0-9_]+$') %}
+      {% set entry = config_entry_id(selected_image) if valid_image else none %}
       {% set channel = state_attr(selected_image, 'channel') if valid_image else none %}
       {% set captured = as_timestamp(state_attr(selected_image, 'captured_at'), none) if valid_image else none %}
-      {% set path_pattern = '^media-source://welcomeeye_local/(?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2})+/WelcomeEye/welcomeeye_[0-9a-f]{12}/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}_ring_' ~ (sequence | string) ~ '(?:_[0-9]+)?[.]jpg$' %}
+      {% set suffix = '_channel_' ~ channel if channel in [1, 2] else '' %}
+      {% set folder = 'welcomeeye_' ~ sha256(entry)[:12] ~ suffix if entry is string else '' %}
+      {% set path_pattern = '^media-source://welcomeeye_local/(?:[A-Za-z0-9_-]|%[0-9A-Fa-f]{2})+/WelcomeEye/' ~ folder ~ '/[0-9]{4}-[0-9]{2}-[0-9]{2}/[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}_ring_' ~ (sequence | string) ~ '(?:_[0-9]+)?[.]jpg$' %}
       {{ valid_image
          and selected_device is string and device_id(selected_image) == selected_device
-         and ring.get('entry_id') == config_entry_id(selected_image)
-         and ring.get('entry_id') is string
+         and entry is string and ring.get('entry_id') == entry
          and ring.get('image_entity_id') == selected_image
          and sequence is integer and sequence is not boolean and sequence > 0
          and sequence == state_attr(selected_image, 'ring_sequence')

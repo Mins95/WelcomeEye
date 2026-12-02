@@ -12,6 +12,22 @@ cloud_protocol = load('v1_cloud_protocol')
 
 
 class RingChannelTests(unittest.TestCase):
+    def test_single_r001_channel_zero_rings_then_requests_one_primary_photo(self):
+        hub = make_hub(V2)
+        calls = Mock()
+        calls.attach_mock(hub.hass.bus.async_fire, 'event')
+        calls.attach_mock(hub.ring_image.request, 'capture')
+        for _ in range(2):
+            hub.ring_listener._record_alarm_parts('fixture-device', 510,
+                alarm(alarm_type=14, channel=0))
+        self.assertEqual(calls.mock_calls[0], call.event('welcomeeye_local.ring',
+            {'entry_id': 'fixture-entry', 'channel': 0, 'ring_sequence': 1}))
+        self.assertEqual(len(calls.mock_calls), 2)
+        sequence, message = hub.ring_image.request.call_args.args
+        self.assertEqual((sequence, message.channel), (1, 0))
+        hub.ring_image.reject_unsupported_channel.assert_not_called()
+        self.assertEqual(hub.ring_channel_diagnostics()['raw_channel_counts']['legacy_local'], {'0': 1})
+
     def test_local_channels_remain_distinct_after_decoder_and_dedup(self):
         hub = make_hub(V2)
         for channel in (16, 17, 16):

@@ -27,6 +27,19 @@ async def main(root):
         hass=HomeAssistant(temporary)
         hass.config.media_dirs={'local':str(Path(temporary)/'media')}
         await hass.config.async_set_time_zone('UTC')
+        from custom_components.welcomeeye_local.repairs import async_check_photo_destination
+        await issue_registry.async_load(hass)
+        registry = issue_registry.async_get(hass)
+        cleanup = []
+        entry = SimpleNamespace(entry_id='migrated', title='Fixture',
+            data={'photo_media_source': 'removed'}, async_on_unload=cleanup.append)
+        issue_id = 'photo_media_source_missing_migrated'
+        async_check_photo_destination(hass, entry)
+        assert registry.async_get_issue('welcomeeye_local', issue_id).severity == issue_registry.IssueSeverity.WARNING
+        cleanup.pop()()
+        entry.data['photo_media_source'] = 'local'
+        async_check_photo_destination(hass, entry)
+        assert registry.async_get_issue('welcomeeye_local', issue_id) is None
         paths=[]; registrations=[]
         async def static_paths(items): paths.extend(items)
         hass.http=SimpleNamespace(async_register_static_paths=static_paths)
