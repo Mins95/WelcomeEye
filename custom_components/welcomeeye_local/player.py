@@ -4,6 +4,7 @@ from pathlib import Path
 import uuid
 
 import voluptuous as vol
+from webrtc_models import RTCIceCandidateInit
 from homeassistant.auth.permissions.const import POLICY_CONTROL, POLICY_READ
 from homeassistant.components import frontend, websocket_api
 from homeassistant.components.camera.helper import get_camera_from_entity_id
@@ -18,6 +19,40 @@ from .const import DOMAIN
 from .localization import configured_language
 from .photo_files import PhotoError
 from .photo_library import manager as photo_manager
+
+
+_MAX_PLAYER_CANDIDATES = 256
+
+
+def _parse_player_candidate(value):
+    """Validate a browser RTCIceCandidateInit without including its contents in errors."""
+    if value is None:
+        return None  # All of the browser's ICE transports have finished gathering.
+    if not isinstance(value, dict) or value.keys() - {'candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment'}:
+        raise ValueError('Invalid ICE candidate object')
+    line = value.get('candidate')
+    mid = value.get('sdpMid')
+    index = value.get('sdpMLineIndex')
+    fragment = value.get('usernameFragment')
+    if not isinstance(line, str) or len(line) > 4096 or '\n' in line or '\r' in line:
+        raise ValueError('Invalid ICE candidate line')
+    if mid is not None and (not isinstance(mid, str) or not 1 <= len(mid) <= 256):
+        raise ValueError('Invalid ICE media identifier')
+    if index is not None and (type(index) is not int or not 0 <= index <= 65535):
+        raise ValueError('Invalid ICE media index')
+    if fragment is not None and (not isinstance(fragment, str) or len(fragment) > 256):
+        raise ValueError('Invalid ICE username fragment')
+    if line and (not line.startswith('candidate:') or (mid is None and index is None)):
+        raise ValueError('ICE candidate lacks a valid prefix or media target')
+    return RTCIceCandidateInit(line, sdp_mid=mid, sdp_m_line_index=index)
+
+
+def _owned_subscription(connection, msg):
+    for subscription in connection.subscriptions.values():
+        state = getattr(subscription, 'welcomeeye_session', None)
+        if state and state['session_id'] == msg['session_id'] and state['entity_id'] == msg['entity_id']:
+            return subscription
+    return None
 
 
 def _photo_entities(hass, connection, camera):
@@ -158,7 +193,7 @@ async def player_config(hass, connection, msg):
         'photo_history_supported': True,
         'language': configured_language(getattr(camera.hub.entry, 'data', {})),
         'primary_entity_id': primary.entity_id if primary is not None else None,
-        'buttons_channel': 1 if channels else None, 'stop_supported': True,
+        'buttons_channel': 1 if channels else None, 'stop_supported': True, 'trickle_ice': True,
         'microphone_allowed': camera.hub.capabilities.talkback and connection.user.permissions.check_entity(msg['entity_id'], POLICY_CONTROL)})
 
 
@@ -172,8 +207,9 @@ async def player_offer(hass, connection, msg):
         connection.send_error(msg['id'], 'unauthorized', 'Caméra inaccessible')
         return
     session_id = uuid.uuid4().hex
-    state = {'entity_id': msg['entity_id'], 'session_id': session_id,
-             'offer_task': None, 'cleanup_task': None}
+    state = {'entity_id': msg['entity_id'], 'camera': camera, 'session_id': session_id, 'offer_id': msg['id'],
+             'offer_task': None, 'cleanup_task': None, 'answered': False,
+             'candidate_lock': asyncio.Lock(), 'candidate_count': 0, 'end_requested': False}
     async def cleanup():
         task = state['offer_task']
         if task is not None and not task.done():
@@ -197,14 +233,70 @@ async def player_offer(hass, connection, msg):
     connection.send_event(msg['id'], {'type': 'session', 'session_id': session_id})
     @callback
     def send(message):
-        if msg['id'] in connection.subscriptions:
-            connection.send_event(msg['id'], message.as_dict())
+        if connection.subscriptions.get(msg['id']) is close and state['cleanup_task'] is None:
+            event = message.as_dict()
+            if event['type'] == 'answer':
+                state['answered'] = True
+            connection.send_event(msg['id'], event)
     task = state['offer_task'] = asyncio.create_task(camera.rtc.offer(msg['offer'], session_id, send, camera=camera,
         allow_talk=camera.hub.capabilities.talkback and connection.user.permissions.check_entity(msg['entity_id'], POLICY_CONTROL)))
     try:
         await task
     except asyncio.CancelledError:
         close()
+
+
+@websocket_api.websocket_command({vol.Required('type'): 'welcomeeye_local/player_candidate',
+                                 vol.Required('entity_id'): cv.entity_id,
+                                 vol.Required('session_id'): vol.All(str, vol.Length(min=32, max=32)),
+                                 vol.Required('candidate'): object})
+@websocket_api.async_response
+async def player_candidate(hass, connection, msg):
+    """Deliver candidates only to the answered viewer on the originating socket."""
+    subscription = _owned_subscription(connection, msg)
+    if subscription is None:
+        connection.send_error(msg['id'], 'unauthorized', 'Session unavailable')
+        return
+    state = subscription.welcomeeye_session
+    camera = state['camera']
+    if camera_for(hass, connection, msg['entity_id']) is not camera:
+        connection.send_error(msg['id'], 'unauthorized', 'Camera unavailable')
+        return
+    if not state['answered'] or state['cleanup_task'] is not None or state['end_requested']:
+        connection.send_error(msg['id'], 'session_unavailable', 'Session unavailable')
+        return
+    # HA humanizes schema exceptions with the input value. Keep the candidate
+    # payload out of those errors and return a bounded, generic response here.
+    try:
+        candidate = _parse_player_candidate(msg['candidate'])
+    except ValueError:
+        connection.send_error(msg['id'], 'invalid_candidate', 'Invalid ICE candidate')
+        return
+    if candidate is None:
+        state['end_requested'] = True  # Reserve a slot for the single global end marker.
+    elif state['candidate_count'] < _MAX_PLAYER_CANDIDATES:
+        state['candidate_count'] += 1  # Bound concurrent requests as well as completed ones.
+    else:
+        connection.send_error(msg['id'], 'candidate_limit', 'Too many ICE messages')
+        return
+    async with state['candidate_lock']:
+        if (state['cleanup_task'] is not None
+                or connection.subscriptions.get(state['offer_id']) is not subscription
+                or camera_for(hass, connection, msg['entity_id']) is not camera):
+            connection.send_error(msg['id'], 'session_unavailable', 'Session unavailable')
+            return
+        # An empty candidate object ends just one transport. aiortc's None
+        # ends all transports, so only forward the browser's final null.
+        if candidate is None or candidate.candidate:
+            try:
+                active = await camera.rtc.candidate(state['session_id'], candidate)
+            except Exception:
+                connection.send_error(msg['id'], 'invalid_candidate', 'ICE candidate rejected')
+                return
+            if not active or state['cleanup_task'] is not None:
+                connection.send_error(msg['id'], 'session_unavailable', 'Session unavailable')
+                return
+        connection.send_result(msg['id'])
 
 
 @websocket_api.websocket_command({vol.Required('type'): 'welcomeeye_local/player_stop',
@@ -216,18 +308,16 @@ async def player_stop(hass, connection, msg):
     if camera_for(hass, connection, msg['entity_id']) is None:
         connection.send_error(msg['id'], 'unauthorized', 'Caméra inaccessible')
         return
-    for close in tuple(connection.subscriptions.values()):
-        state = getattr(close, 'welcomeeye_session', None)
-        if state and state['session_id'] == msg['session_id'] and state['entity_id'] == msg['entity_id']:
-            try:
-                async with asyncio.timeout(30):
-                    await asyncio.shield(close.welcomeeye_stop())
-            except (Exception, asyncio.CancelledError):
-                connection.send_error(msg['id'], 'cleanup_failed', 'Fermeture du lecteur non confirmée')
-            else:
-                connection.send_result(msg['id'], {'stopped': True})
-            return
-    connection.send_error(msg['id'], 'unauthorized', 'Cette session ne vous appartient pas')
+    if (close := _owned_subscription(connection, msg)) is None:
+        connection.send_error(msg['id'], 'unauthorized', 'Cette session ne vous appartient pas')
+        return
+    try:
+        async with asyncio.timeout(30):
+            await asyncio.shield(close.welcomeeye_stop())
+    except (Exception, asyncio.CancelledError):
+        connection.send_error(msg['id'], 'cleanup_failed', 'Fermeture du lecteur non confirmée')
+    else:
+        connection.send_result(msg['id'], {'stopped': True})
 
 
 async def async_setup_player(hass):
@@ -243,5 +333,6 @@ async def async_setup_player(hass):
     websocket_api.async_register_command(hass, player_config)
     websocket_api.async_register_command(hass, player_photos)
     websocket_api.async_register_command(hass, player_offer)
+    websocket_api.async_register_command(hass, player_candidate)
     websocket_api.async_register_command(hass, player_stop)
     await async_register_card_resource(hass, card_url)

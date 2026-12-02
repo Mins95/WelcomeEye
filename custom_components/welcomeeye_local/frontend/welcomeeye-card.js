@@ -569,7 +569,7 @@ class WelcomeEyeCard extends HTMLElement {
     this._status = this._t("Prêt à ouvrir la vidéo");
     this._visibility = () => { if (document.hidden) {this._close();this._invalidatePhotos();} else {this._refreshSettings();this._refreshPhotos();} };
     this._pagehide = () => this._close();
-    this._connectionReady = () => {this._invalidateSettings();this._invalidatePhotos();this._refreshSettings();};
+    this._connectionReady = () => {this._cancelCandidates?.();this._invalidateSettings();this._invalidatePhotos();this._refreshSettings();};
     this.shadowRoot.innerHTML = `
       <style>
         :host{display:block;--accent:#75e5c2;font-family:var(--primary-font-family,system-ui)}
@@ -780,6 +780,7 @@ class WelcomeEyeCard extends HTMLElement {
   _watchConnection() {
     const connection=this._hass?.connection;
     if (connection===this._metadataConnection) return;
+    this._cancelCandidates?.();
     this._metadataConnection?.removeEventListener?.('ready',this._connectionReady);
     this._metadataConnection=connection;
     connection?.addEventListener?.('ready',this._connectionReady);
@@ -1111,6 +1112,70 @@ class WelcomeEyeCard extends HTMLElement {
       if (this._openSettingsRequest===request) this._openSettingsRequest=null;
     }
   }
+  _collectCandidates(pc, request, connection) {
+    const pending=[];
+    let active=true, sending=false, ended=false, limitReached=false;
+    const cancel=()=>{
+      if (!active) return;
+      active=false;
+      pending.length=0;
+      pc.onicecandidate=null;
+      connection.removeEventListener?.('disconnected',cancel);
+      this._cancelCandidates=null;
+    };
+    this._cancelCandidates=cancel;
+    connection.addEventListener?.('disconnected',cancel);
+    const flush=async()=>{
+      if (!active || sending || !request.answerReady || !request.token) return;
+      sending=true;
+      try {
+        while (active && (pending.length || ended)) {
+          if (connection.connected===false || connection!==this._hass.connection) {cancel();return;}
+          const candidate=pending.length ? pending.shift() : null;
+          try {
+            await connection.sendMessagePromise({type:'welcomeeye_local/player_candidate',
+              entity_id:request.entity,session_id:request.token,candidate});
+          } catch (error) {
+            // A rejected route does not invalidate other host, STUN or TURN routes.
+            if (candidate!==null && error?.code==='invalid_candidate') continue;
+            if (candidate!==null && error?.code==='candidate_limit') {
+              limitReached=true;pending.length=0;continue;
+            }
+            if (active) {this._close();this._message(this._t("Négociation vidéo impossible"),true,true);}
+            return;
+          }
+          if (active && candidate===null) cancel();
+        }
+      } finally {sending=false;}
+    };
+    pc.onicecandidate=({candidate})=>{
+      if (!active || ended) return;
+      if (candidate===null) {
+        // Only a null event ends gathering across every ICE transport.
+        ended=true;
+      } else {
+        if (!candidate?.candidate || limitReached) return;
+        // Keep room for later TURN candidates even on hosts with many interfaces.
+        if (pending.length===128) pending.shift();
+        pending.push({candidate:candidate.candidate,sdpMid:candidate.sdpMid,sdpMLineIndex:candidate.sdpMLineIndex});
+      }
+      flush();
+    };
+    return flush;
+  }
+  _waitForIceGathering(pc) {
+    return new Promise((resolve,reject) => {
+      let timer;
+      const done=() => { clearTimeout(timer); this._cancelIceWait=null; pc.removeEventListener('icegatheringstatechange',check); pc.removeEventListener('connectionstatechange',check); };
+      const check=() => {
+        if (pc.connectionState === 'closed') { done(); reject(new Error('Connexion annulée')); }
+        else if (pc.iceGatheringState === 'complete') { done(); resolve(); }
+      };
+      this._cancelIceWait=() => { done(); resolve(); };
+      timer=setTimeout(() => {done(); resolve();},8000);
+      pc.addEventListener('icegatheringstatechange',check); pc.addEventListener('connectionstatechange',check); check();
+    });
+  }
   async _open() {
     if (this._opening || this._pc || this._hls || this._fallbackPending || this._outputBusy || !this._cameraAvailable() || !this.isConnected || document.hidden) return;
     const generation = ++this._generation;
@@ -1121,9 +1186,13 @@ class WelcomeEyeCard extends HTMLElement {
       if (this._closePromise && !(await this._closePromise)) throw new Error(this._t("Fermeture précédente non confirmée. Rechargez la carte."));
       if (generation !== this._generation || !this.isConnected || document.hidden) return;
       const entity=this._entity();
+      const connection=this._hass.connection;
       const settingsKey=this._metadataKey(entity);
       const settings = await this._readOpenSettings(entity);
       if (generation !== this._generation || !this.isConnected) return;
+      if (connection!==this._hass.connection || connection.connected===false) {
+        throw new Error(this._t("Connexion interrompue. Rouvrez la vidéo pour réessayer."));
+      }
       this._applySettings(settings,entity,settingsKey);
       if (typeof RTCPeerConnection !== 'function') { await this._fallback(); return; }
       const pc = this._pc = new RTCPeerConnection(settings.configuration);
@@ -1210,32 +1279,32 @@ class WelcomeEyeCard extends HTMLElement {
         if (this._pc === pc && !this._connected) this._fallback();
       },45000);
       this._render();
-      await pc.setLocalDescription(await pc.createOffer());
-      if (generation !== this._generation) return;
-      await new Promise((resolve,reject) => {
-        let timer;
-        const done=() => { clearTimeout(timer); this._cancelIceWait=null; pc.removeEventListener('icegatheringstatechange',check); pc.removeEventListener('connectionstatechange',check); };
-        const check=() => {
-          if (pc.connectionState === 'closed') { done(); reject(new Error('Connexion annulée')); }
-          else if (pc.iceGatheringState === 'complete') { done(); resolve(); }
-        };
-        this._cancelIceWait=() => { done(); resolve(); };
-        timer=setTimeout(() => {done(); resolve();},8000);
-        pc.addEventListener('icegatheringstatechange',check); pc.addEventListener('connectionstatechange',check); check();
-      });
-      if (generation !== this._generation) return;
       const request={entity,token:null,unsubscribe:null,stopSupported:settings.stop_supported===true};
+      const flushCandidates=settings.trickle_ice===true ? this._collectCandidates(pc,request,connection) : null;
+      const offer=await pc.createOffer();
+      if (generation !== this._generation) return;
+      await pc.setLocalDescription(offer);
+      if (generation !== this._generation) return;
+      if (!flushCandidates) await this._waitForIceGathering(pc);
+      if (generation !== this._generation) return;
+      if (connection!==this._hass.connection || connection.connected===false || (flushCandidates && !this._cancelCandidates)) {
+        throw new Error(this._t("Connexion interrompue. Rouvrez la vidéo pour réessayer."));
+      }
       request.tokenReady=new Promise(resolve=>{request.resolveToken=resolve;});
       this._viewerRequest=request;
       // An offer belongs to this peer only; HA must never replay it on reconnect.
-      request.ready=this._hass.connection.subscribeMessage(event => {
-        if (event.type === 'session') {request.token=event.session_id;request.resolveToken();return;}
+      // localDescription can already contain candidates delivered by onicecandidate.
+      const sdp=flushCandidates ? offer.sdp : pc.localDescription.sdp;
+      request.ready=connection.subscribeMessage(event => {
+        if (event.type === 'session') {request.token=event.session_id;request.resolveToken();flushCandidates?.();return;}
         if (generation !== this._generation) return;
-        if (event.type === 'answer') pc.setRemoteDescription({type:'answer',sdp:event.answer}).catch(() => {
+        if (event.type === 'answer') pc.setRemoteDescription({type:'answer',sdp:event.answer}).then(() => {
+          request.answerReady=true;flushCandidates?.();
+        }).catch(() => {
           if (generation === this._generation) { this._close(); this._message(this._t("Négociation vidéo impossible"),true,true); }
         });
         else if (event.type === 'error') { this._close(); this._message(event.message || this._t("Connexion au visiophone impossible"),true,true); }
-      }, {type:'welcomeeye_local/player_offer',entity_id:entity,offer:pc.localDescription.sdp}, {resubscribe:false}).then(unsubscribe=>{
+      }, {type:'welcomeeye_local/player_offer',entity_id:entity,offer:sdp}, {resubscribe:false}).then(unsubscribe=>{
         request.unsubscribe=unsubscribe;if (request.abandoned) this._unsubscribeRequest(request);return unsubscribe;
       });
       await request.ready;
@@ -1525,6 +1594,7 @@ class WelcomeEyeCard extends HTMLElement {
     this._opening = false;
     this._openSettingsRequest?.cancel();this._openSettingsRequest=null;
     if (this._cancelIceWait) this._cancelIceWait();
+    this._cancelCandidates?.();
     if (this._cancelFallbackWait) {const cancel=this._cancelFallbackWait;this._cancelFallbackWait=null;cancel();}
     this._stopMicrophone();
     clearTimeout(this._connectTimeout);clearTimeout(this._disconnectTimeout);

@@ -237,6 +237,7 @@ test('first viewer decodes browser loopback video, controls sound and microphone
   await page.setViewportSize({width:390,height:844});
   await page.evaluate(()=>{
     settings.stop_supported=true;
+    settings.trickle_ice=true;
     settings.configuration={iceServers:[]};
     window.sessions=[];
     window.microphones=[];
@@ -247,6 +248,14 @@ test('first viewer decodes browser loopback video, controls sound and microphone
       return stream;
     };
     const originalCall=hass.callWS;
+    hass.connection.sendMessagePromise=async message=>{
+      if(message.type!=='welcomeeye_local/player_candidate')throw new Error('Unexpected peer message');
+      const session=sessions.find(item=>item.token===message.session_id);
+      if(!session || message.entity_id!=='camera.front')throw new Error('Unexpected viewer');
+      await session.peer.addIceCandidate(message.candidate);
+      if(message.candidate===null)session.ended=true;
+      else session.candidateCount++;
+    };
     hass.callWS=async message=>{
       if(message.type!=='welcomeeye_local/player_stop')return originalCall(message);
       const session=sessions.find(item=>item.token===message.session_id);
@@ -259,7 +268,8 @@ test('first viewer decodes browser loopback video, controls sound and microphone
     };
     hass.connection.subscribeMessage=async(callback,offer)=>{
       const peer=new RTCPeerConnection({iceServers:[]});
-      const session={peer,token:(sessions.length+1).toString(16).padStart(32,'0'),commands:[],stops:0,unsubscribes:0};
+      const session={peer,token:(sessions.length+1).toString(16).padStart(32,'0'),commands:[],stops:0,unsubscribes:0,
+        offerHadCandidates:offer.offer.includes('a=candidate:'),candidateCount:0,ended:false};
       sessions.push(session);
       callback({type:'session',session_id:session.token});
       peer.ondatachannel=({channel})=>{
@@ -297,6 +307,8 @@ test('first viewer decodes browser loopback video, controls sound and microphone
   const sound=card.locator('button.sound'),mic=card.locator('button.mic');
   await card.locator('button.open').click();
   await page.waitForFunction(()=>card._videoReady && !card._video.hidden && card._channel?.readyState==='open');
+  await page.waitForFunction(()=>sessions[0].ended);
+  assert.deepEqual(await page.evaluate(()=>[sessions[0].offerHadCandidates,sessions[0].candidateCount>0]),[false,true]);
   assert.equal(await card.locator('video').evaluate(v=>v.playsInline && v.muted && v.videoWidth>0 && v.videoHeight>0),true);
   assert.equal(await card.locator('video').evaluate(v=>v.srcObject.getAudioTracks().length),1);
   assert.deepEqual(await page.evaluate(()=>[sessions.length,microphones.length]),[1,0]);

@@ -664,12 +664,13 @@ class WebRTCManager:
             self.offers.discard(offer_task)
 
     async def candidate(self, session_id, candidate):
+        """Return whether the target viewer still owns the peer after delivery."""
         if not (viewer := self.viewers.get(session_id)):
-            return
-        if not candidate.candidate:
+            return False
+        if candidate is None or not candidate.candidate:
             self._diag(candidate_event="end_of_candidates")
             await viewer.pc.addIceCandidate(None)
-            return
+            return self.viewers.get(session_id) is viewer
 
         ice = candidate_from_sdp(candidate.candidate.removeprefix("candidate:"))
         ice.sdpMid = candidate.sdp_mid
@@ -691,6 +692,7 @@ class WebRTCManager:
             remote_candidate_protocols=sorted(remote_protocols),
         )
         await viewer.pc.addIceCandidate(ice)
+        return self.viewers.get(session_id) is viewer
 
     def schedule_close(self, session_id):
         viewer = self.viewers.get(session_id)

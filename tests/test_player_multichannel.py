@@ -36,6 +36,7 @@ def player(cameras, allowed=None):
                          async_response=lambda function: function)
     module = load_source('player', dict(__package__=PACKAGE, asyncio=asyncio, uuid=uuid,
         vol=vol, websocket_api=ws, cv=SimpleNamespace(entity_id=str),
+        RTCIceCandidateInit=lambda line, **kwargs: SimpleNamespace(candidate=line, **kwargs),
         callback=lambda function: function, POLICY_READ='read', POLICY_CONTROL='control',
         er=SimpleNamespace(async_get=lambda hass: registry), get_camera_from_entity_id=find,
         configured_language=load('localization').configured_language,
@@ -77,6 +78,7 @@ class PlayerChannelsTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(config['buttons'], {'strike': 'button.primary_strike', 'gate': 'button.primary_gate'})
         self.assertFalse(config['microphone_allowed'])
         self.assertTrue(config['stop_supported'])
+        self.assertTrue(config['trickle_ice'])
         self.assertEqual(config['outputs'], {
             'strike_1': {'entity_id': 'button.primary_strike', 'channel': 1, 'output': 1, 'validation_status': 'existing'},
             'gate_1': {'entity_id': 'button.primary_gate', 'channel': 1, 'output': 2, 'validation_status': 'existing'}})

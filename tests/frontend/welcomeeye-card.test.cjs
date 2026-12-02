@@ -377,6 +377,189 @@ test('pending ICE wait and listener are released immediately on close',async()=>
   assert.equal(h.hass.offerCallback,undefined);
 });
 
+function trickleHarness() {
+  const h=harness();
+  h.settings.trickle_ice=true;
+  h.offers=[];
+  h.candidates=[];
+  h.hass.connection.subscribeMessage=async (callback,message,options)=>{
+    h.offers.push({callback,message,options});
+    return ()=>{};
+  };
+  h.hass.connection.sendMessagePromise=async message=>{h.candidates.push(message);};
+  return h;
+}
+
+const iceCandidate=(line,index=0)=>({candidate:line,sdpMid:String(index),sdpMLineIndex:index});
+const iceSession={type:'session',session_id:'a'.repeat(32)};
+const iceAnswer={type:'answer',answer:'server-sdp'};
+
+test('trickle sends the original offer during gathering and drains candidates in order after the token and installed answer',async()=>{
+  for (const tokenFirst of [true,false]) {
+    const h=trickleHarness(), answerInstalled=deferred(), firstAck=deferred();
+    const host=iceCandidate('candidate:host'), relay=iceCandidate('candidate:relay',1);
+    h.context.RTCPeerConnection.prototype.setLocalDescription=async function(offer) {
+      this.iceGatheringState='gathering';
+      this.localDescription={...offer,sdp:'SDP already containing the host candidate'};
+      this.dispatch('icecandidate',{candidate:{...host,address:'omit-other-fields'}});
+    };
+    h.context.RTCPeerConnection.prototype.setRemoteDescription=()=>answerInstalled.promise;
+    h.hass.connection.sendMessagePromise=async message=>{
+      h.candidates.push(message);
+      if (h.candidates.length===1) await firstAck.promise;
+    };
+    await h.card._open();
+    assert.equal(h.offers.length,1);
+    const {callback,message,options}=h.offers[0], peer=h.peers[0];
+    assert.equal(message.offer,'mock');
+    assert.equal(options.resubscribe,false);
+    assert.equal(peer.iceGatheringState,'gathering');
+    assert.equal([...h.timers.values()].some(t=>t.ms===8000),false);
+    if (tokenFirst) callback(iceSession);
+    callback(iceAnswer);
+    peer.dispatch('icecandidate',{candidate:iceCandidate('')});
+    await tick();
+    assert.equal(h.candidates.length,0);
+    peer.dispatch('icecandidate',{candidate:relay});
+    peer.dispatch('icecandidate',{candidate:null});
+    peer.dispatch('icecandidate',{candidate:null});
+    answerInstalled.resolve();await tick();
+    if (!tokenFirst) {assert.equal(h.candidates.length,0);callback(iceSession);}
+    assert.equal(h.candidates.length,1);
+    firstAck.resolve();await tick();
+    assert.deepEqual(JSON.parse(JSON.stringify(h.candidates)),[host,relay,null].map(candidate=>({
+      type:'welcomeeye_local/player_candidate',entity_id:'camera.front',session_id:iceSession.session_id,candidate
+    })));
+    assert.equal(peer.onicecandidate,null);
+    await h.card._close();
+  }
+});
+
+test('trickle clears pending and late candidates on close, WebSocket loss or replacement',async()=>{
+  for (const action of ['close','disconnect','replace']) {
+    const h=trickleHarness(), firstAck=deferred();
+    h.hass.connection.sendMessagePromise=message=>{
+      h.candidates.push(message);return firstAck.promise;
+    };
+    await h.card._open();
+    const {callback}=h.offers[0], peer=h.peers[0], late=peer.onicecandidate;
+    callback(iceSession);callback(iceAnswer);await tick();
+    late({candidate:iceCandidate('candidate:first')});
+    late({candidate:iceCandidate('candidate:queued')});
+    assert.equal(h.candidates.length,1);
+    if (action==='close') {
+      await h.card._close();await h.card._open();
+    } else if (action==='disconnect') {
+      h.hass.connection.connected=false;h.hass.connection.dispatch('disconnected');
+      h.hass.connection.connected=true;h.hass.connection.dispatch('ready');
+    } else {
+      h.hass.connection=Object.assign(new Events(),{...h.hass.connection});
+      h.card.hass=h.hass;
+    }
+    late({candidate:null});callback(iceSession);callback(iceAnswer);
+    firstAck.resolve();await tick();
+    assert.equal(h.candidates.length,1);
+    assert.equal(h.offers.length,action==='close' ? 2 : 1);
+    assert.equal(peer.onicecandidate,null);
+    await h.card._close();
+  }
+});
+
+test('a WebSocket change during configuration or gathering cannot submit the offer on its replacement',async()=>{
+  for (const stage of ['config','gathering']) {
+    const h=trickleHarness(), entered=deferred(), resume=deferred();
+    if (stage==='config') h.hass.callWS=()=>{entered.resolve();return resume.promise;};
+    else h.context.RTCPeerConnection.prototype.setLocalDescription=async function(offer) {
+      this.localDescription=offer;entered.resolve();await resume.promise;
+    };
+    const opening=h.card._open();await entered.promise;
+    if (stage==='config') {
+      h.hass.connection=Object.assign(new Events(),{...h.hass.connection});
+      h.card.hass=h.hass;
+    } else {
+      h.hass.connection.dispatch('disconnected');h.hass.connection.dispatch('ready');
+    }
+    resume.resolve(h.settings);await opening;
+    assert.equal(h.offers.length,0);
+    assert.equal(h.candidates.length,0);
+    assert.equal(h.card._pc,null);
+  }
+});
+
+test('trickle keeps queued candidates bounded and preserves a late relay and the final null',async()=>{
+  const h=trickleHarness();await h.card._open();
+  const peer=h.peers[0],{callback}=h.offers[0];
+  for (let i=0;i<200;i++) peer.dispatch('icecandidate',{candidate:iceCandidate('candidate:'+i)});
+  peer.dispatch('icecandidate',{candidate:iceCandidate('candidate:relay')});
+  peer.dispatch('icecandidate',{candidate:null});
+  callback(iceSession);callback(iceAnswer);await new Promise(setImmediate);
+  assert.equal(h.candidates.length,129);
+  assert.equal(h.candidates[0].candidate.candidate,'candidate:73');
+  assert.equal(h.candidates.at(-2).candidate.candidate,'candidate:relay');
+  assert.equal(h.candidates.at(-1).candidate,null);
+  await h.card._close();
+});
+
+test('one invalid ICE candidate leaves the peer available for a late relay but loss of permission stops signaling',async()=>{
+  for (const code of ['invalid_candidate','unauthorized']) {
+    const h=trickleHarness();await h.card._open();
+    const peer=h.peers[0],{callback}=h.offers[0],late=peer.onicecandidate;
+    h.hass.connection.sendMessagePromise=async message=>{
+      h.candidates.push(message);
+      if (h.candidates.length===1) throw {code};
+    };
+    callback(iceSession);callback(iceAnswer);await tick();
+    late({candidate:iceCandidate('candidate:rejected-host')});await tick();
+    late({candidate:iceCandidate('candidate:relay')});
+    late({candidate:null});await tick();
+    assert.equal(h.candidates.length,code==='invalid_candidate' ? 3 : 1);
+    assert.equal(h.card._pc===peer,code==='invalid_candidate');
+    await h.card._close();
+  }
+});
+
+test('the server candidate limit still allows a single final end-of-candidates',async()=>{
+  const h=trickleHarness();await h.card._open();
+  const peer=h.peers[0],{callback}=h.offers[0];
+  h.hass.connection.sendMessagePromise=async message=>{
+    h.candidates.push(message);
+    if (message.candidate!==null) throw {code:'candidate_limit'};
+  };
+  callback(iceSession);callback(iceAnswer);await tick();
+  peer.dispatch('icecandidate',{candidate:iceCandidate('candidate:over-limit')});
+  peer.dispatch('icecandidate',{candidate:iceCandidate('candidate:queued')});await tick();
+  peer.dispatch('icecandidate',{candidate:iceCandidate('candidate:late')});
+  peer.dispatch('icecandidate',{candidate:null});await tick();
+  assert.equal(h.candidates.length,2);
+  assert.equal(h.candidates.at(-1).candidate,null);
+  assert.equal(h.card._pc,peer);
+  await h.card._close();
+});
+
+test('an older server receives the gathered SDP on completion or timeout and no candidate messages',async()=>{
+  for (const completed of [true,false]) {
+    const h=trickleHarness();delete h.settings.trickle_ice;
+    h.context.RTCPeerConnection.prototype.setLocalDescription=async function(offer) {
+      this.iceGatheringState='gathering';
+      this.localDescription={...offer,sdp:'partial SDP with candidates'};
+    };
+    const opening=h.card._open();await new Promise(setImmediate);
+    const peer=h.peers[0];
+    assert.equal(h.offers.length,0);
+    assert.equal(peer.listeners.get('icegatheringstatechange')?.size,1);
+    if (completed) {
+      peer.localDescription.sdp='full SDP with candidates';peer.iceGatheringState='complete';
+      peer.dispatch('icegatheringstatechange');
+    } else h.fire(8000);
+    await opening;
+    assert.equal(h.offers[0].message.offer,peer.localDescription.sdp);
+    h.offers[0].callback(iceSession);h.offers[0].callback(iceAnswer);await tick();
+    peer.dispatch('icecandidate',{candidate:null});
+    assert.deepEqual(h.candidates,[]);
+    await h.card._close();
+  }
+});
+
 test('late subscription cleanup is handled even when unsubscribe rejects',async()=>{
   const h=harness(), wait=deferred(), entered=deferred();let unsubscribed=0;
   h.hass.connection.subscribeMessage=()=>{entered.resolve();return wait.promise;};

@@ -91,12 +91,12 @@ jobs:
           python tools/crc32c/build_aiortc.py --output out
           python tools/crc32c/release_wheel.py out --runtime-manifest out/runtime-manifest.json
           cp out/runtime-manifest.json custom_components/welcomeeye_local/manifest.json
-      - name: Test native HA camera talk permissions and Labs capability
+      - name: Test native HA camera talk permissions and card WebRTC over loopback
         if: startsWith(matrix.ha, '2026.11.')
         run: |
           docker run --rm --entrypoint sh -v "$PWD:/audit:ro" \
             ghcr.io/home-assistant/home-assistant:${{ matrix.ha }} -c \
-            'python /audit/tools/prepare_runtime_dependencies.py && python /audit/tools/verify_native_camera_talk_runtime.py'
+            'python /audit/tools/prepare_runtime_dependencies.py && python /audit/tools/verify_native_camera_talk_runtime.py && python /audit/tools/verify_player_trickle_runtime.py'
       - name: Test real HA services, permissions, privacy and certificate recheck (mocked network)
         run: |
           # Each container is independent. Collect all failures in one pass;
