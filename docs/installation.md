@@ -2,9 +2,9 @@
 
 [Documentation](README.md) · [All settings](settings.md) · [Troubleshooting](troubleshooting.md)
 
-This guide describes **WelcomeEye 0.4.9**. Existing installations can go directly to [Updating](#updating); keep their entries, cameras and cards.
+This guide describes **WelcomeEye 0.4.10**. Existing installations can go directly to [Updating](#updating); keep their entries, cameras and cards.
 
-Card themes, compact mode and saved-photo history are included in this stable release. Restart HA and reload the frontend after updating; do not recreate the integration. [Release notes and rollback](release-049.md) · [Customize the card](card.md#change-the-theme-or-use-compact-mode).
+Card themes, compact mode and saved-photo history are included in this stable release. Restart HA and reload the frontend after updating; do not recreate the integration. [Release notes and rollback](release-0410.md) · [Customize the card](card.md#change-the-theme-or-use-compact-mode).
 
 ## Before you start
 
@@ -28,12 +28,12 @@ Never put a password or QR code in an issue, dashboard YAML or screenshot.
 
 1. In **HACS**, open the top-right menu → **Custom repositories**.
 2. Add `https://github.com/Mins95/WelcomeEye`, choosing **Integration** as the type.
-3. Find **Philips WelcomeEye** and download the stable release, **0.4.9**.
+3. Find **Philips WelcomeEye** and download the stable release, **0.4.10**.
 4. **Restart Home Assistant**. Reload the dashboard or reopen the Companion app afterwards.
 
 These repository steps follow the [HACS custom repository guide](https://www.hacs.xyz/docs/faq/custom_repositories/).
 
-For manual installation, download `welcomeeye_local.zip` from the [release](https://github.com/Mins95/WelcomeEye/releases/tag/v0.4.9) and extract its contents into `<config>/custom_components/welcomeeye_local/`. Check that `manifest.json` is directly inside that directory, without an extra nested `welcomeeye_local` folder. Restart HA.
+For manual installation, download `welcomeeye_local.zip` from the [release](https://github.com/Mins95/WelcomeEye/releases/tag/v0.4.10) and extract its contents into `<config>/custom_components/welcomeeye_local/`. Check that `manifest.json` is directly inside that directory, without an extra nested `welcomeeye_local` folder. Restart HA.
 
 ## Add your intercom
 

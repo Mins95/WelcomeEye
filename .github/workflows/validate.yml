@@ -68,7 +68,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ha: ['2026.9.3', '2026.11.0']
+        ha: ['2026.9.3', '2026.11.0', '2026.12.0']
     steps:
       - uses: actions/checkout@v4
       - name: Test actual HA ImageEntity, switch, service and Media APIs

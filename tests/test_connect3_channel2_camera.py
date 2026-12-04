@@ -54,7 +54,7 @@ entity_module = load_source('entity', dict(Entity=Entity, DeviceInfo=lambda **kw
     DOMAIN='welcomeeye_local', callback=lambda function: function))
 camera_module = load_source('camera', dict(asyncio=asyncio, Camera=Camera,
     callback=lambda function: function,
-    CameraEntityFeature=SimpleNamespace(STREAM=1), UNDEFINED=object(),
+    CameraEntityFeature=SimpleNamespace(STREAM=1),
     WelcomeEyeEntity=entity_module.WelcomeEyeEntity, WebRTCManager=RTC,
     LocalVideoStream=load('local_stream').LocalVideoStream,
     configured_language=load('localization').configured_language,
@@ -184,7 +184,7 @@ class Channel2CameraTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(trial._attr_translation_key, 'channel_2_trial')
         self.assertTrue(trial._supports_native_async_webrtc)
         self.assertIsNone(primary._attr_name)
-        self.assertIs(trial._attr_name, camera_module.UNDEFINED)
+        self.assertFalse(hasattr(trial, '_attr_name'))
         self.assertEqual({key for key, value in trial.extra_state_attributes[
             'welcomeeye_capabilities'].items() if value}, {'camera', 'live_media', 'downstream_audio', 'manual_snapshot', 'last_snapshot'})
         self.assertIsNone(trial.extra_state_attributes['ring_image_capture_entity_id'])

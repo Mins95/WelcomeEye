@@ -107,6 +107,10 @@ async def main(root):
             assert LocalMediaView(hass, local_source).requires_auth is True
 
             camera = scope['WelcomeEyeCamera'](hub)
+            secondary = scope['WelcomeEyeConnect3Channel2Camera'](hub)
+            assert camera.name is None
+            assert secondary.translation_key == 'channel_2_trial'
+            assert not hasattr(secondary, '_attr_name')
             camera.hass = hass
             camera.entity_id = 'camera.welcomeeye_fixture'
             # Only the HA platform entity index is seeded; dispatch, validation,

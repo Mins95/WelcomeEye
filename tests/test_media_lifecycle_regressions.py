@@ -327,7 +327,7 @@ class MediaLifecycleRegressions(unittest.IsolatedAsyncioTestCase):
         entity = definitions('entity', Entity=Entity, DeviceInfo=lambda **kw: kw,
                              DOMAIN='welcomeeye_local', callback=lambda fn: fn)
         camera = definitions('camera', Camera=type('Camera', (), {}),
-            CameraEntityFeature=SimpleNamespace(STREAM=1), UNDEFINED=object(),
+            CameraEntityFeature=SimpleNamespace(STREAM=1),
             WelcomeEyeEntity=entity.WelcomeEyeEntity, WebRTCManager=self.rtc.WebRTCManager,
             LocalVideoStream=Source, callback=lambda fn: fn)
         # The setup manager is unrelated to this camera's owned callbacks.

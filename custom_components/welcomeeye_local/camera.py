@@ -1,6 +1,5 @@
 from homeassistant.components.camera import Camera, CameraEntityFeature
 from homeassistant.core import callback
-from homeassistant.helpers.typing import UNDEFINED
 
 from .capabilities import ProtocolFamily
 from .entity import WelcomeEyeEntity
@@ -23,7 +22,6 @@ async def async_setup_entry(hass, entry, async_add_entities):
 
 
 class WelcomeEyeCamera(WelcomeEyeEntity, Camera):
-    _attr_name = None
     _attr_supported_features = CameraEntityFeature.STREAM
     _attr_brand = 'Philips'
     _attr_use_stream_for_stills = False
@@ -32,6 +30,9 @@ class WelcomeEyeCamera(WelcomeEyeEntity, Camera):
 
     def __init__(self, hub):
         Camera.__init__(self)
+        # The primary camera uses the device name. HA translates secondary camera names.
+        if self._welcomeeye_channel == 1:
+            self._attr_name = None
         # Beta 9 deliberately lets Home Assistant consume stream_source() through
         # its Stream/HLS path. Real enterprise-Wi-Fi testing showed that the same
         # media succeeds over HTTP while native WebRTC remains stuck in ICE
@@ -212,7 +213,6 @@ class WelcomeEyeConnect3Camera(WelcomeEyeCamera):
 class WelcomeEyeConnect3Channel2Camera(WelcomeEyeConnect3Camera):
     """The second outdoor source on the same configured QV device."""
 
-    _attr_name = UNDEFINED
     # Keep the translation key and registry unique ID from beta.8.
     _attr_translation_key = 'channel_2_trial'
     _attr_icon = 'mdi:camera-switch'

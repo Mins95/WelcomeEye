@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.10 - 2026-12-04
+
+- Fix the Home Assistant 2026.12 startup warning about the deprecated `UNDEFINED` alias. The main camera keeps the device name and the second entrance uses its existing translation.
+- The card can start WebRTC negotiation earlier and accept late TURN candidates.
+- On single-entrance Connect 2 R001 installations, local channel 0 rings can save a photo. Repairs reports a missing photo directory, and the optional Companion blueprint matches attachments to the ringing entrance.
+- [Install, verify and roll back](docs/release-0410.md).
+
 ## 0.4.10-beta.1 - 2026-12-02
 
 - The WelcomeEye card sends its WebRTC offer while the browser is still gathering connection candidates. A TURN relay discovered later can reach the viewer that opened the session.
