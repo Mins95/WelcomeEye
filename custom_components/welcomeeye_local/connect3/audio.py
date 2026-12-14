@@ -16,6 +16,36 @@ SAMPLE_RATES = frozenset((8000, 11025, 12000, 16000, 22050, 24000, 32000,
 CODECS = {4: 'pcm_alaw', 5: 'pcm_mulaw', 8: 'aac', 9: 'pcm_s16le'}
 
 
+# MPEG-4 samplingFrequencyIndex values for rates supported by the player.
+_ADTS_INDEX = {48000: 3, 44100: 4, 32000: 5, 24000: 6, 22050: 7,
+               16000: 8, 12000: 9, 11025: 10, 8000: 11}
+
+
+def _adts_lc_channels(payload, rate):
+    """Recover omitted QV metadata only from complete, consistent AAC-LC frames."""
+    if (type(rate) is not int or rate not in _ADTS_INDEX
+            or not isinstance(payload, bytes) or not 0 < len(payload) <= MAX_AUDIO_PAYLOAD):
+        return None
+    position = 0
+    channels = None
+    for _ in range(MAX_DECODED_FRAMES):
+        header = payload[position:position + 7]
+        if (len(header) != 7 or header[0] != 0xff or header[1] & 0xf6 != 0xf0
+                or header[2] >> 6 != 1 or (header[2] >> 2) & 15 != _ADTS_INDEX[rate]
+                or header[6] & 3):
+            return None
+        declared = ((header[2] & 1) << 2) | (header[3] >> 6)
+        size = ((header[3] & 3) << 11) | (header[4] << 3) | (header[5] >> 5)
+        if (declared not in (1, 2) or channels not in (None, declared)
+                or size <= (7 if header[1] & 1 else 9)):
+            return None
+        position += size
+        channels = declared
+        if position == len(payload):
+            return channels
+    return None
+
+
 class UnsupportedAudioFormat(ValueError):
     """A fixed local reason for an audio format not supported here."""
 
@@ -74,15 +104,23 @@ class AudioDecoder:
         normalize = (self._r002_alaw_mono and packet.frame_type == 3
             and type(codec) is int and codec == 4 and type(rate) is int and rate == 8000
             and type(channels) is int and channels == 0)
+        source = 'frame_header'
         if normalize:
             channels = 1
+            source = 'r002_apk_pcma_mono'
+        elif (packet.is_audio and type(codec) is int and codec == 8
+                and type(channels) is int and channels == 0):
+            declared = _adts_lc_channels(payload, rate)
+            if declared is not None:
+                channels = declared
+                source = 'aac_lc_adts'
         # Copy only scalar format metadata; never include arbitrary input text.
         obs.update(codec_id=codec if type(codec) is int else None,
                    codec=CODECS.get(codec) if type(codec) is int else None,
                    sample_rate=rate if type(rate) is int else None,
                    channels=channels if type(channels) is int else None,
                    reported_channels=reported_channels if type(reported_channels) is int else None,
-                   channel_source='r002_apk_pcma_mono' if normalize else 'frame_header',
+                   channel_source=source,
                    last_error_reason=None)
         if obs['closed']:
             self._fail('audio_decoder_closed')
@@ -95,7 +133,7 @@ class AudioDecoder:
             self._fail('unsupported_audio_format', unsupported=True)
         if not isinstance(payload, bytes) or not 0 < len(payload) <= MAX_AUDIO_PAYLOAD:
             self._fail('audio_packet_size')
-        if normalize:
+        if source != 'frame_header':
             obs['normalized_packets'] += 1
         maximum_samples = rate * MAX_PACKET_DURATION_MS // 1000
         expected_samples = None

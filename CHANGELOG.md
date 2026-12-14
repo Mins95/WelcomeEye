@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.11-beta.2 - 2026-12-14
+
+- [WelcomeEye card](docs/card.md#live-viewing-on-phones-and-desktops) adds pinch zoom, panning, double-tap fullscreen and optional Companion haptics. Closing or switching cameras resets zoom and sound. Listening never starts the microphone.
+- Resume paused browser playback on the existing stream. WebRTC checks for a fresh frame after reconnection where supported. A delayed subscription cleanup no longer blocks a camera switch after Home Assistant confirms release.
+- Update the reproducible native CRC32C build to [aiortc 1.17.2](https://aiortc.readthedocs.io/en/latest/changelog.html) for DTLS compatibility and bounded RTP retransmissions.
+- Keep AAC-LC audio aligned with the local video after brief dropouts. QV can recover a missing channel count from complete, consistent AAC-LC headers. Device testing is pending.
+- Accept combined encryption headers in Firebase web notifications and reject ambiguous parameters. Google enrollment and sender checks remain unchanged.
+
+In HACS, select **v0.4.11-beta.2** for Philips WelcomeEye, restart Home Assistant and refresh the dashboard. Keep your existing integration entry and card. To try the new gestures, open the live picture. **Button haptic feedback** is optional in the card editor and defaults to off. To roll back, select **v0.4.10** in HACS, restart Home Assistant and refresh the dashboard.
+
 ## 0.4.11-beta.1 - 2026-12-14
 
 - Connect V1 can now recover automatically when Google temporarily refuses cloud doorbell registration. A new enrollment rejected with `PHONE_REGISTRATION_ERROR` retries after 1 minute, then 5 minutes, then every 15 minutes. Saved installations keep their credentials.

@@ -1634,6 +1634,115 @@ test('a frame ready before peer connection stays hidden and does not require a s
   assert.equal(video.onloadeddata,null);assert.equal(video.onresize,null);assert.equal(video.oncanplay,null);
 });
 
+test('playback recovery keeps a single viewer and never opens a microphone',async()=>{
+  const h=harness();await h.card._open();
+  const pc=h.peers[0],video=h.card._video;
+  let plays=0;
+  video.play=async()=>{if (++plays===1) throw new Error('autoplay blocked');};
+  pc.state('connected');pc.ontrack({track:{...track(),kind:'video'}});await tick();
+  assert.equal(h.q('.resume').hidden,false);
+  assert.equal(video.attrs['aria-hidden'],'true');
+  await h.q('.resume').onclick();
+  Object.assign(video,{readyState:2,videoWidth:640,videoHeight:480});video.dispatch('playing');
+  assert.equal(video.attrs['aria-hidden'],'false');
+  assert.equal(h.q('.resume').hidden,true);
+  assert.equal(plays,2);
+  assert.equal(h.peers.length,1);assert.deepEqual(pc.channel.sent,[]);
+  assert.equal(video.muted,true);await h.card._close();
+});
+
+test('sound refusal remutes without opening the microphone and ignores stale playback results',async()=>{
+  const h=harness();await h.card._open();const pc=h.peers[0],video=h.card._video;
+  pc.state('connected');
+  video.play=async()=>{if (!video.muted) throw new Error('blocked');};
+  h.q('.sound').onclick();await tick();
+  assert.equal(video.muted,true);assert.equal(h.q('.resume').hidden,true);
+  assert.equal(h.q('.sound').attrs['aria-pressed'],'false');
+  const late=deferred();video.play=()=>late.promise;
+  h.q('.sound').onclick();assert.equal(video.muted,false);
+  pc.state('disconnected');assert.equal(video.muted,true);
+  pc.state('connected');await h.card._close();
+  await h.card._open();h.peers[1].state('connected');
+  h.q('.sound').onclick();late.reject(new Error('previous channel'));await tick();
+  assert.equal(h.card._video.muted,false);assert.equal(h.q('.resume').hidden,true);
+  assert.equal(h.q('.sound').attrs['aria-pressed'],'true');
+  assert.ok(pc.channel.sent.every(message=>message.enabled===false));assert.deepEqual(h.peers[1].channel.sent,[]);
+  await h.card._close();
+});
+
+test('an acknowledged stop does not wait forever for a stale WebSocket unsubscribe',async()=>{
+  const h=multichannel(),pending=deferred();await h.card._open();
+  h.peers[0].state('connected');const old=h.card._video;
+  h.q('.sound').onclick();h.q('.zoom-in').onclick();
+  let unsubscribed=0;
+  h.card._viewerRequest.unsubscribe=()=>{unsubscribed++;return pending.promise;};
+  await h.card._selectChannel(2);
+  assert.equal(unsubscribed,1);
+  assert.equal(h.peers.length,2);
+  assert.equal(h.peers[0].closed,true);assert.equal(old.muted,true);
+  assert.equal(h.card._video.muted,true);assert.equal(h.card._zoom,1);
+  pending.reject(new Error('late rejection'));await tick();
+  assert.equal(h.card._entity(),'camera.renamed_secondary');
+  assert.equal(h.calls.some(Array.isArray),false);
+  await h.card._close();
+});
+
+test('older servers without a stop acknowledgement still fail closed on unsubscribe timeout',async()=>{
+  const h=harness(),pending=deferred();await h.card._open();
+  let count=0;h.card._viewerRequest.unsubscribe=()=>{count++;return pending.promise;};
+  const closing=h.card._close();await tick();h.fire(30000);
+  assert.equal(await closing,false);assert.equal(count,1);
+  pending.resolve();await h.card._open();
+  assert.equal(h.peers.length,1);
+});
+
+test('reconnected peers need a fresh frame and paused playback cannot start a mic',async()=>{
+  const h=harness();await h.card._open();
+  const pc=h.peers[0],video=h.card._video;pc.state('connected');
+  let freshFrame;
+  Object.assign(video,{readyState:2,videoWidth:640,videoHeight:480,
+    requestVideoFrameCallback:callback=>{freshFrame=callback;return 0;}});
+  video.dispatch('loadeddata');assert.equal(h.card._videoReady,true);
+  pc.state('disconnected');pc.state('connected');
+  assert.equal(h.card._videoReady,false);assert.equal(h.q('.badge').textContent,'CONNEXION');
+  freshFrame();assert.equal(h.card._videoReady,true);
+  video.paused=true;video.dispatch('pause');await h.card._toggleMicrophone();
+  assert.equal(h.q('.badge').textContent,'EN PAUSE');
+  assert.equal(h.q('.mic').disabled,true);assert.ok(!h.card._micPending);
+  video.paused=false;video.dispatch('playing');
+  assert.equal(h.q('.badge').textContent,'EN DIRECT');assert.equal(h.q('.mic').disabled,false);
+  assert.ok(pc.channel.sent.every(message=>message.enabled===false));
+  await h.card._close();
+});
+
+test('live gestures stay inside the selected stream and reset on close',async()=>{
+  const h=harness(),surface=h.q('.live-surface');
+  assert.throws(()=>h.card.setConfig({entity:'camera.front',haptic_feedback:'yes'}),/Option invalide/);
+  assert.equal(surface.hidden,true);
+  await h.card._open();const pc=h.peers[0],video=h.card._video;
+  pc.state('connected');
+  Object.assign(video,{style:{},readyState:2,videoWidth:640,videoHeight:480});video.dispatch('playing');
+  Object.assign(surface,{clientWidth:320,clientHeight:240,setPointerCapture(){},getBoundingClientRect:()=>({left:0,top:0,width:320,height:240})});
+  const pointer=(type,pointerId,clientX,timeStamp)=>surface.dispatch(type,{type,pointerId,clientX,clientY:120,timeStamp,pointerType:'touch',button:0});
+  assert.equal(surface.hidden,false);
+  pointer('pointerdown',1,140,0);pointer('pointerdown',2,180,1);
+  pointer('pointermove',1,20,2);pointer('pointermove',2,300,3);
+  assert.equal(h.card._zoom,4);
+  pointer('pointerup',1,20,4);pointer('pointermove',2,1400,5);
+  assert.equal(h.card._panX,480);
+  pointer('pointercancel',2,1400,6);h.q('.zoom-reset').onclick();
+  assert.equal(h.card._zoom,1);assert.equal(video.style.transform,'');
+  let full=0;h.card.requestFullscreen=()=>{full++;};
+  for(const time of [800,990]){
+    pointer('pointerdown',1,160,time);pointer('pointerup',1,160,time+34);
+  }
+  surface.dispatch('dblclick',{timeStamp:1030});
+  assert.equal(full,1,'a synthetic double click cannot undo a double tap');
+  h.q('.zoom-in').onclick();await h.card._close();
+  assert.equal(h.card._zoom,1);assert.equal(surface.hidden,true);
+  assert.equal(h.peers.length,1);assert.ok(pc.channel.sent.every(message=>message.enabled===false));
+});
+
 test('disabled poster/history perform no storage or media request', async () => {
   const h=photoFixture();h.card.setConfig({entity:'camera.front',show_last_photo:false,show_history:false});
   h.card._applySettings(h.settings,'camera.front');await tick();

@@ -8,11 +8,11 @@ from pathlib import Path
 from urllib.request import urlopen
 from zipfile import ZipFile, ZipInfo
 
-UPSTREAM_VERSION = '1.17.0'
+UPSTREAM_VERSION = '1.17.2'
 VERSION = f'{UPSTREAM_VERSION}+welcomeeye.crc1'
 FILENAME = f'aiortc-{VERSION}-py3-none-any.whl'
-UPSTREAM_URL = 'https://files.pythonhosted.org/packages/4e/e8/023c8d0258ab3e59150c356050bd570b36874433b129405136c04e512840/aiortc-1.17.0-py3-none-any.whl'
-UPSTREAM_SHA256 = 'b9c24008d90313de290a9876e11940f5c44bb29ae9cd256b32afa88f149bdb5a'
+UPSTREAM_URL = 'https://files.pythonhosted.org/packages/ce/ce/81b222c2cac297c72baa448c51ed1e4a44c9523f4d1080e0e212c67e5eba/aiortc-1.17.2-py3-none-any.whl'
+UPSTREAM_SHA256 = '905a300c98cd03b3f4c3996c8f00a1c0311df552a060a3caf08b87f935ecaa22'
 OLD_INFO = f'aiortc-{UPSTREAM_VERSION}.dist-info'
 NEW_INFO = f'aiortc-{VERSION}.dist-info'
 PATCHES = {
@@ -29,7 +29,7 @@ NOTICE = f'''WelcomeEye derivative of aiortc {UPSTREAM_VERSION}
 This is a downstream build, not an official aiortc release.
 Source: https://github.com/aiortc/aiortc/tree/{UPSTREAM_VERSION}
 Upstream wheel SHA256: {UPSTREAM_SHA256}
-Reproducible patch/build: https://github.com/Mins95/WelcomeEye/tree/v0.4.9/tools/crc32c
+Reproducible patch/build: https://github.com/Mins95/WelcomeEye/tree/v0.4.11-beta.2/tools/crc32c
 
 Only the SCTP CRC32C import and dependency change (google-crc32c to crc32c).
 The PyAV and aioice requirements are the upstream requirements.

@@ -10,8 +10,8 @@ import tarfile
 import tempfile
 from urllib.request import urlopen
 
-URL = 'https://files.pythonhosted.org/packages/04/f0/7ea7fd109ddb1fd347c071ebb1e626f92adf24999231b5d8019ea3bccea8/aiortc-1.17.0.tar.gz'
-DIGEST = '69c14be1699839b36ab8d8910b155cd95882f31e94b52edfb293cd827164df54'
+URL = 'https://files.pythonhosted.org/packages/86/82/6512e0b6ebc407baa12b530e1862e50bd0929d4f6c5129d557e74d71720c/aiortc-1.17.2.tar.gz'
+DIGEST = 'f452e235c49acb3dceaf264d58a6076699221dbcf973764ec180d527f3843291'
 REFERENCE_URL = 'https://files.pythonhosted.org/packages/fa/25/9cb0c1c31c45b893eb8f11ae70b3f4309432d59b5acaebca5dbe791729a4/google_crc32c-1.9.0.tar.gz'
 REFERENCE_SHA256 = '7b8c84c3d159ab6817fe3f74e6e6cef099c3f95dcec3abc0d8afb1404642efbe'
 
@@ -40,4 +40,4 @@ if __name__ == '__main__':
         reference_path = str(Path(temporary) / 'google_crc32c-1.9.0' / 'src')
         env['PYTHONPATH'] = os.pathsep.join(filter(None, (reference_path, env.get('PYTHONPATH'))))
         subprocess.run([sys.executable, '-m', 'unittest', *suites, '-q'],
-                       cwd=Path(temporary) / 'aiortc-1.17.0', env=env, check=True, timeout=300)
+                       cwd=Path(temporary) / 'aiortc-1.17.2', env=env, check=True, timeout=300)

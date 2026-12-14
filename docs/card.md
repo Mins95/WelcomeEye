@@ -73,6 +73,7 @@ All these options are available in the card's graphical editor and YAML:
 | `show_last_photo` | `true` | Show the most recent saved photo for the selected entrance behind the play button. |
 | `show_history` | `true` | Show the History button and up to 12 saved photos for this entrance. |
 | `autoplay` | `false` | Start live video when the card becomes visible. Starts muted, with the microphone OFF. |
+| `haptic_feedback` | `false` | Send a light [Home Assistant Companion haptic event](https://companion.home-assistant.io/docs/integrations/haptics/) when you press a button or double-tap the live picture. |
 | `auto_close` | `0` | `0` (disabled), `30`, `60` or `120` seconds after the live connection starts. |
 
 ```yaml
@@ -84,9 +85,18 @@ show_last_photo: true
 show_history: true
 autoplay: false
 auto_close: 60
+haptic_feedback: false
 ```
 
 **Autoplay opens an actual device media session.** It can interrupt monitor ringing and occupy the connection needed by Philips. Leave it OFF unless wanted. The editor preview never starts it; manually closing video does not immediately reopen it. Automatic closing stops the player and microphone. In HLS fallback, the upstream release remains managed by HA. No setting enables the microphone automatically.
+
+## Live viewing on phones and desktops
+
+- Pinch the live picture or use **+** and **−** to zoom up to 4×. Drag to move around, then tap the percentage to reset. This enlarges the picture on your device. It leaves the camera, photos and other viewers unchanged.
+- Double-tap or double-click the picture to toggle fullscreen. The fullscreen button remains available. Some iPhones offer only the native video player. In that case the card stops the microphone before showing native controls.
+- Switching entrances or closing the player resets the zoom and mutes the sound. Use **Sound** to listen. Only **Microphone** can start sending your voice.
+- If the browser pauses playback, press **Resume playback** to continue with the same connection. The card releases a connected viewer that receives no first picture within 15 seconds.
+- Enable **Button haptic feedback** in the card editor for a light vibration on supported Companion devices. It acknowledges a touch. Always check the action result separately.
 
 ## Saved-photo preview and history
 

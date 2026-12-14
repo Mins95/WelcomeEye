@@ -527,7 +527,10 @@ class EncoderTests(unittest.TestCase):
         output = b''.join(chunks)
         with av.open(BytesIO(output), format='mpegts') as container:
             self.assertEqual(container.streams.video[0].codec_context.name, 'h264')
-            self.assertEqual(container.streams.audio[0].codec_context.name, 'aac')
+            codec = container.streams.audio[0].codec_context
+            self.assertEqual(codec.name, 'aac')
+            self.assertEqual(codec.profile, 'LC')
+            self.assertEqual(codec.layout.name, 'mono')
             video = list(container.decode(video=0))
         self.assertGreaterEqual(len(video), 55)
         # Compare against decoding the original packets: no generational loss.
@@ -544,6 +547,28 @@ class EncoderTests(unittest.TestCase):
                             - float(audio[0].pts * audio[0].time_base)), .1)
         for frame, before in shared:
             self.assertEqual((frame.pts, frame.time_base, bytes(frame.planes[0])), before)
+
+    def test_gap_discards_partial_pcm_and_short_repeated_drops_do_not_accumulate(self):
+        import av
+        encoder = stream_module._TransportEncoder(audio=True)
+        self.addCleanup(encoder.close)
+        picture = av.VideoFrame(96, 64, 'yuv420p')
+        encoder.encode(picture, 100)
+        encoder.encode_audio(self.audio_frame(av, 0), 100.02)
+        self.assertIsNotNone(encoder._audio_resampler)
+        encoder.encode(picture, 100.16)
+        self.assertIsNone(encoder._audio_resampler)
+        self.assertEqual(encoder.audio_status, 'source_gap')
+        previous = encoder._audio_pts
+        for number in range(25):
+            now = 100.2 + number * .05
+            encoder.encode(picture, now)
+            encoder.encode_audio(self.audio_frame(av, number), now)
+            self.assertGreaterEqual(encoder._audio_pts, previous)
+            self.assertLess(now - 100 - encoder._audio_pts / 48000, .15)
+            previous = encoder._audio_pts
+        self.assertGreater(encoder.audio_frames, 0)
+        self.assertEqual(encoder.audio_errors, 0)
 
     def test_bad_audio_does_not_stop_video(self):
         import av

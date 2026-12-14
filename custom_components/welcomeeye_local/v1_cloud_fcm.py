@@ -134,10 +134,15 @@ def _varint(value):
 
 def _header_parameter(value, name):
     matches = []
-    for part in value.split(';'):
+    # A Crypto-Key header may carry the signing key in a second comma-
+    # separated group. Only accept one unambiguous encryption parameter.
+    for part in value.replace(',', ';').split(';'):
         key, separator, data = part.strip().partition('=')
         if separator and key.strip().lower() == name:
-            matches.append(data.strip().strip('"'))
+            parameter = data.strip()
+            if parameter.startswith('"') and parameter.endswith('"'):
+                parameter = parameter[1:-1]
+            matches.append(parameter)
     if len(matches) != 1:
         raise FCMError('invalid_payload')
     return _unb64(matches[0])
@@ -528,9 +533,12 @@ class FCMReceiver:
             raise FCMError('invalid_payload')
         data = {}
         for item in message.app_data:
-            if item.key in data or len(item.key) > 128 or len(item.value) > 16384:
+            key = item.key
+            if message.raw_data and key.lower() in ('content-encoding', 'crypto-key', 'encryption'):
+                key = key.lower()
+            if key in data or len(key) > 128 or len(item.value) > 16384:
                 raise FCMError('invalid_payload')
-            data[item.key] = item.value
+            data[key] = item.value
         google_values = ([data['google.sent_time']] if 'google.sent_time' in data else [])
         if data.get('message_type') == 'deleted_messages':
             return None
@@ -544,7 +552,7 @@ class FCMReceiver:
         if message.raw_data:
             keys = self._credentials['keys']
             private = serialization.load_der_private_key(_unb64(keys['private']), password=None)
-            encoding = data.get('content-encoding', 'aesgcm')
+            encoding = data.get('content-encoding', 'aesgcm').strip().lower()
             if encoding == 'aesgcm':
                 clear = decrypt(message.raw_data, private_key=private,
                     dh=_header_parameter(data['crypto-key'], 'dh'),

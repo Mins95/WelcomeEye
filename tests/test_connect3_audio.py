@@ -250,6 +250,32 @@ class AudioTests(unittest.TestCase):
         self.assertIsNone(self.decoder.diagnostics['last_error_reason'])
         self.assertNotIn('PRIVATE', json.dumps(self.decoder.diagnostics))
 
+    def test_missing_channel_count_requires_consistent_self_describing_aac_lc(self):
+        for count in (1, 2):
+            with self.subTest(channels=count):
+                decoder = audio.AudioDecoder()
+                self.addCleanup(decoder.close)
+                packets = synthetic_aac(rate=16000, channels=count)
+                frames = decoder.feed(audio_packet(b''.join(packets), codec=8, rate=16000, channels=0))
+                self.assertTrue(frames)
+                self.assertTrue(all(len(item.layout.channels) == count for item in frames))
+                self.assertEqual(decoder.diagnostics['reported_channels'], 0)
+                self.assertEqual(decoder.diagnostics['channels'], count)
+                self.assertEqual(decoder.diagnostics['channel_source'], 'aac_lc_adts')
+                self.assertEqual(decoder.diagnostics['normalized_packets'], 1)
+
+    def test_ambiguous_adts_does_not_override_qv_metadata(self):
+        mono = synthetic_aac(rate=16000)[0]
+        stereo = synthetic_aac(rate=16000, channels=2)[0]
+        for data in (mono[:-1], mono + b'junk', mono + stereo, mono[:2] + bytes([0]) + mono[3:],
+                     synthetic_aac(rate=8000)[0], mono[:6] + bytes([0xff]) + mono[7:]):
+            with self.subTest(size=len(data)), self.assertRaises(audio.UnsupportedAudioFormat):
+                self.decoder.feed(audio_packet(data, codec=8, rate=16000, channels=0))
+        with self.assertRaises(audio.AudioDecodeError):
+            self.decoder.feed(audio_packet(stereo, codec=8, rate=16000, channels=1))
+        self.assertEqual(self.decoder.frames, 0)
+        self.assertEqual(self.decoder.diagnostics['normalized_packets'], 0)
+
     def test_aac_output_must_match_declared_format(self):
         payload = synthetic_aac(rate=16000)[0]
         with self.assertRaisesRegex(audio.AudioDecodeError, '^decoded_audio_format$'):

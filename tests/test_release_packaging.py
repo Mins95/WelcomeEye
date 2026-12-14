@@ -188,6 +188,17 @@ class ReleaseGateTests(unittest.TestCase):
         self.assertIn('--draft=false --prerelease=false --latest', workflow)
         self.assertIn('Explicitly promote an approved version to stable', workflow)
 
+    def test_new_webrtc_wheel_is_packaged_and_verified_for_both_release_channels(self):
+        workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
+        self.assertIn('releases/download/$TAG/', workflow)
+        self.assertIn("steps.candidate.outputs.wheel == 'true'", workflow)
+        self.assertIn('assets+=(dist/*.whl dist/*.whl.sha256)', workflow)
+        self.assertEqual(workflow.count('"${assets[@]}"'), 2)
+        self.assertLess(workflow.index('python tools/crc32c/release_wheel.py dist'),
+                        workflow.index('git tag "$TAG"'))
+        self.assertLess(workflow.index('python tools/crc32c/release_wheel.py downloaded'),
+                        workflow.index('--draft=false'))
+
     def test_release_evidence_discloses_validated_v1_cloud_and_snapshot_side_effect(self):
         workflow = (ROOT / '.github/workflows/release.yml').read_text(encoding='utf-8')
         notes = workflow.split('      - name: Build current release notes', 1)[1].split('      - name:', 1)[0]

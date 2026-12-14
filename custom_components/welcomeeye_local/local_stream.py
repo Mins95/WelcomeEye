@@ -17,6 +17,7 @@ MAX_FPS = 30
 MAX_VIDEO_FRAMES = 4
 MAX_AUDIO_FRAMES = 25
 MAX_INPUT_AGE = 0.25
+AUDIO_GAP = 0.1
 AUDIO_RATE = 48000
 MAX_CHUNK_BYTES = 1024 * 1024
 MAX_PENDING_CHUNKS = 8
@@ -97,6 +98,7 @@ class _TransportEncoder:
             if self.audio_enabled:
                 self.audio = self.container.add_stream('aac', rate=AUDIO_RATE)
                 self.audio.layout = 'mono'
+                self.audio.options = {'profile': 'aac_low'}
                 self.audio.bit_rate = 64000
                 self.audio.time_base = Fraction(1, AUDIO_RATE)
                 self.audio.codec_context.thread_count = 1
@@ -172,10 +174,12 @@ class _TransportEncoder:
         distinguish it from received sound. Never build a backlog after a gap.
         """
         if self.audio is None or (self._last_audio_at is not None
-                and received_at - self._last_audio_at <= .1):
+                and received_at - self._last_audio_at <= AUDIO_GAP):
             return
         if self._last_audio_at is not None and self.audio_status in ('receiving', 'buffering'):
             self.audio_status = 'source_gap'
+            # The resampler may still contain PCM from before the silence.
+            self._audio_resampler = self._audio_format = None
         wanted = max(0, round((received_at - self.origin) * AUDIO_RATE))
         self._audio_pts = max(self._audio_pts or 0, wanted - 1024)
         try:
@@ -204,12 +208,15 @@ class _TransportEncoder:
                     or not 0 < frame.samples <= frame.sample_rate // 5):
                 raise ValueError('Local audio format outside bounds')
             format_key = frame.format.name, frame.layout.name, frame.sample_rate
+            # Several short drops can accumulate even if no single interval
+            # reaches the source-gap threshold. Rebase at most once per gap.
+            start = round(max(0, received_at - self.origin - frame.samples / frame.sample_rate) * AUDIO_RATE)
             if (self._audio_format != format_key or self._last_audio_at is None
-                    or received_at - self._last_audio_at > MAX_INPUT_AGE):
+                    or received_at - self._last_audio_at > AUDIO_GAP
+                    or start - self._audio_pts > AUDIO_GAP * AUDIO_RATE):
                 self._audio_resampler = self.av.AudioResampler(
                     format='fltp', layout='mono', rate=AUDIO_RATE, frame_size=1024)
                 self._audio_format = format_key
-                start = round(max(0, received_at - self.origin - frame.samples / frame.sample_rate) * AUDIO_RATE)
                 self._audio_pts = max(self._audio_pts or 0, start)
             copy = self.av.AudioFrame(format=frame.format.name,
                 layout=frame.layout.name, samples=frame.samples)

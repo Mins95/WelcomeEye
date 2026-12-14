@@ -42,11 +42,11 @@ class DerivativeTests(unittest.TestCase):
         self.root = Path(temporary.name)
         self.files = {
             'aiortc/rtcsctptransport.py': b'from google_crc32c import value as crc32c\n# protocol sentinel\n',
-            'aiortc/__init__.py': b'__version__ = "1.17.0"\n# public API sentinel\n',
+            'aiortc/__init__.py': b'__version__ = "1.17.2"\n# public API sentinel\n',
             'aiortc/codecs/h264.py': b'# unchanged codec implementation\n',
             'aiortc/rtcpeerconnection.py': b'# unchanged peer connection implementation\n',
             builder.OLD_INFO + '/METADATA': (
-                b'Metadata-Version: 2.4\nName: aiortc\nVersion: 1.17.0\n'
+                b'Metadata-Version: 2.4\nName: aiortc\nVersion: 1.17.2\n'
                 b'Summary: An implementation of WebRTC and ORTC\n'
                 b'Requires-Python: >=3.11\n'
                 b'Requires-Dist: aioice<1.0.0,>=0.15.1\n'
@@ -65,7 +65,7 @@ class DerivativeTests(unittest.TestCase):
 
     def test_official_source_is_hash_pinned_and_wrong_hash_is_refused(self):
         self.assertEqual(builder.UPSTREAM_SHA256,
-                         'b9c24008d90313de290a9876e11940f5c44bb29ae9cd256b32afa88f149bdb5a')
+                         '905a300c98cd03b3f4c3996c8f00a1c0311df552a060a3caf08b87f935ecaa22')
         with self.assertRaisesRegex(ValueError, 'SHA256 mismatch'):
             builder.build(source_wheel(self.files), self.root / 'out')
         self.assertFalse((self.root / 'out').exists())
@@ -100,7 +100,7 @@ class DerivativeTests(unittest.TestCase):
         with ZipFile(self.build()) as wheel:
             metadata = message_from_bytes(wheel.read(builder.NEW_INFO + '/METADATA'))
         self.assertEqual(metadata['Name'], 'aiortc')
-        self.assertEqual(metadata['Version'], '1.17.0+welcomeeye.crc1')
+        self.assertEqual(metadata['Version'], '1.17.2+welcomeeye.crc1')
         self.assertEqual(metadata['Requires-Python'], '>=3.11')
         dependencies = metadata.get_all('Requires-Dist')
         self.assertIn('crc32c==2.9.post0', dependencies)
@@ -139,8 +139,8 @@ class DerivativeTests(unittest.TestCase):
     def test_published_install_does_not_require_a_local_wheel(self):
         manifest = self.root / 'custom_components/welcomeeye_local/manifest.json'
         manifest.parent.mkdir(parents=True)
-        requirement = ('aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.9/'
-                       'aiortc-1.17.0%2Bwelcomeeye.crc1-py3-none-any.whl#sha256=abc')
+        requirement = ('aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.11-beta.2/'
+                       'aiortc-1.17.2%2Bwelcomeeye.crc1-py3-none-any.whl#sha256=abc')
         manifest.write_text(json.dumps({'requirements': ['unrelated==1', requirement]}))
         self.assertFalse((self.root / 'out').exists())
         self.assertEqual(installer.select_requirement(self.root, published=True),

@@ -89,6 +89,9 @@ jobs:
           TAG="v$VERSION"
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if grep -Fq "aiortc@https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/" custom_components/welcomeeye_local/manifest.json; then
+            echo "wheel=true" >> "$GITHUB_OUTPUT"
+          fi
           if [[ "$VERSION" == *-beta.* ]]; then
             echo 'prerelease=true' >> "$GITHUB_OUTPUT"
           else
@@ -105,8 +108,8 @@ jobs:
       - name: Build and validate archive before creating any tag or release
         run: python tools/build_release.py
 
-      - name: Build the hash-pinned WebRTC dependency for 0.4.9
-        if: steps.candidate.outputs.tag == 'v0.4.9' && steps.candidate.outputs.publish == 'true'
+      - name: Build the WebRTC dependency when the manifest references this release
+        if: steps.candidate.outputs.wheel == 'true' && steps.candidate.outputs.publish == 'true'
         run: |
           python tools/crc32c/build_aiortc.py --output dist
           python tools/crc32c/release_wheel.py dist
@@ -165,16 +168,16 @@ jobs:
           test "$MAIN_SHA" = "$CANDIDATE_SHA"
           git tag "$TAG" "$CANDIDATE_SHA"
           git push origin "refs/tags/$TAG"
+          assets=(dist/welcomeeye_local.zip dist/welcomeeye_local.zip.sha256)
+          if [[ "${{ steps.candidate.outputs.wheel }}" == true ]]; then assets+=(dist/*.whl dist/*.whl.sha256); fi
           if [[ "$STABLE_PROMOTION" == 'true' ]]; then
-            assets=(dist/welcomeeye_local.zip dist/welcomeeye_local.zip.sha256)
-            if [[ "$TAG" == v0.4.9 ]]; then assets+=(dist/*.whl dist/*.whl.sha256); fi
             gh release create "$TAG" --verify-tag --draft \
               --title "$TAG" --notes-file release-notes.md \
               "${assets[@]}"
           else
             gh release create "$TAG" --verify-tag --draft --prerelease \
               --title "$TAG" --notes-file release-notes.md \
-              dist/welcomeeye_local.zip dist/welcomeeye_local.zip.sha256
+              "${assets[@]}"
           fi
 
       - name: Verify uploaded digest and publish release
@@ -188,7 +191,7 @@ jobs:
           sha256sum --check welcomeeye_local.zip.sha256
           cmp welcomeeye_local.zip ../dist/welcomeeye_local.zip
           cd ..
-          if [[ "$TAG" == v0.4.9 ]]; then
+          if [[ "${{ steps.candidate.outputs.wheel }}" == true ]]; then
             gh release download "$TAG" --dir downloaded --pattern '*.whl' --pattern '*.whl.sha256'
             (cd downloaded && sha256sum --check ./*.whl.sha256)
             python tools/crc32c/release_wheel.py downloaded

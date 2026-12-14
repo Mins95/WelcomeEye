@@ -343,6 +343,29 @@ class FCMTests(unittest.IsolatedAsyncioTestCase):
                     {'message_content': CONTENT}, 'encrypted', SENT)
                 self.assertEqual(self.acknowledgements(writer), ['encrypted'])
 
+    async def test_combined_encryption_headers_and_ambiguous_values(self):
+        receiver = self.receiver()
+        payload = {'data': {'message_content': CONTENT}}
+        good = self.encrypted(receiver, payload)
+        for item in good.app_data:
+            if item.key == 'crypto-key':
+                item.key = 'Crypto-Key'
+                item.value = 'DH="' + item.value.partition('dh=')[2] + '", p256ecdsa=ignored'
+            elif item.key == 'content-encoding':
+                item.key, item.value = 'Content-Encoding', ' AESGCM '
+            elif item.key == 'encryption':
+                item.key = 'Encryption'
+        duplicate = self.encrypted(receiver, payload, identifier='duplicate')
+        duplicate.app_data.add(key='ENCRYPTION', value='salt=invalid')
+        ambiguous = self.encrypted(receiver, payload, identifier='ambiguous')
+        for item in ambiguous.app_data:
+            if item.key == 'crypto-key':
+                item.value += ', DH=invalid'
+        writer, _ = await self.run_frames(receiver, (8, duplicate), (8, ambiguous), (8, good))
+        receiver._on_notification.assert_called_once_with(payload['data'], 'encrypted', SENT)
+        self.assertEqual(self.acknowledgements(writer), ['duplicate', 'ambiguous', 'encrypted'])
+        self.assertEqual(receiver.diagnostics()['malformed'], 2)
+
     async def test_malformed_ciphertext_is_acked_and_next_message_delivered(self):
         receiver = self.receiver()
         bad = self.encrypted(receiver, {'data': {'message_content': CONTENT}})

@@ -77,9 +77,9 @@ class Crc32cPackagingTests(unittest.TestCase):
         manifest = json.loads((ROOT / 'custom_components/welcomeeye_local/manifest.json').read_text())
         self.assertEqual([req for req in manifest['requirements']
                           if req.startswith(('aiortc', 'crc32c', 'google-crc32c'))], [
-            'aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.9/'
-            'aiortc-1.17.0%2Bwelcomeeye.crc1-py3-none-any.whl'
-            '#sha256=93117f47740d4783196edbeb225973dab49b588b41aa034d4a092e689a7e819c'])
+            'aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.11-beta.2/'
+            'aiortc-1.17.2%2Bwelcomeeye.crc1-py3-none-any.whl'
+            '#sha256=f2ace2c60cd5db1b5db4a6e4dbfba7ee7da7e3cf2cf0920bde5231b47822a05a'])
 
     def test_integration_does_not_suppress_crc_warnings(self):
         source = '\n'.join(p.read_text(encoding='utf-8') for p in (ROOT / 'custom_components/welcomeeye_local').glob('*.py'))

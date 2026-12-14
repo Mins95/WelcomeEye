@@ -458,6 +458,10 @@ Object.assign(CARD_TEXT,{
   'Réduction de l’écho':['Echo cancellation','Cancelación de eco'],'Réduction du bruit':['Noise suppression','Supresión de ruido'],
   'Gain automatique du micro':['Automatic microphone gain','Ganancia automática del micrófono'],
   'Ces préférences s’appliquent au prochain clic sur le micro, selon les capacités du navigateur.':['These preferences apply the next time you enable the microphone, depending on browser support.','Estas preferencias se aplican la próxima vez que active el micrófono, según las capacidades del navegador.'],
+  'Retour haptique des boutons':['Button haptic feedback','Respuesta háptica de los botones'],
+  'EN PAUSE':['PAUSED','EN PAUSA'],
+  'Reprendre la lecture':['Resume playback','Reanudar la reproducción'],
+  'Quitter le plein écran':['Exit fullscreen','Salir de pantalla completa'],
   'Afficher la qualité du direct':['Show live stream quality','Mostrar calidad del directo'],'Qualité du direct':['Live stream quality','Calidad del directo'],
   'Débit vidéo':['Video bitrate','Tasa de vídeo'],'Images/s':['Frames/s','Fotogramas/s'],'Images décodées':['Decoded frames','Fotogramas decodificados'],
   'Paquets vidéo reçus':['Received video packets','Paquetes de vídeo recibidos'],'Images reçues':['Received frames','Fotogramas recibidos'],
@@ -579,17 +583,33 @@ class WelcomeEyeCard extends HTMLElement {
         .badge:before{content:'';width:6px;height:6px;border-radius:50%;background:#657780}.badge.live{color:var(--accent)}.badge.live:before{background:var(--accent)}
         .channels{display:flex;gap:8px;padding:0 20px 14px}.channels button{flex:1;padding:9px;border:1px solid #ffffff35;border-radius:10px;color:inherit;background:#1c2c36}.channels button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
         .stream-quality{margin:8px 20px 16px;font-size:13px}.stream-quality summary{cursor:pointer;min-height:44px;line-height:44px}.stream-quality summary:focus-visible{outline:2px solid var(--accent)}.stream-quality dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;margin:8px 0}.stream-quality dd{margin:0;text-align:right}.stream-quality p{line-height:1.5;opacity:.8}
-        .screen{position:relative;background:#081116;aspect-ratio:4/3;display:grid;place-items:center}
+        .screen{position:relative;overflow:hidden;isolation:isolate;background:#081116;aspect-ratio:4/3;display:grid;place-items:center}
         video{width:100%;height:100%;position:absolute;object-fit:contain}.open{z-index:1;border:1px solid #ffffff35;background:#21333dd9;border-radius:50%;width:72px;height:72px;display:grid;place-items:center;color:var(--accent)}
         .open svg{width:30px;height:30px;fill:currentColor;stroke:none;margin-left:4px}.screen-tools{position:absolute;top:12px;right:12px;display:flex;gap:8px}.screen-tools button{padding:9px;background:#081116bf;border:1px solid #ffffff22;border-radius:12px;color:white}
         ha-hls-player{position:absolute;inset:0;width:100%;height:100%}.screen-tools{z-index:2}
+        .live-surface{position:absolute;inset:0;touch-action:pan-y;user-select:none;z-index:1}
+        .live-surface.panned{touch-action:none;cursor:grab}.live-surface.panned:active{cursor:grabbing}
+        .zoom-tools{top:auto;bottom:10px;right:10px;gap:4px}
+        .zoom-tools button{min-width:44px;min-height:44px;font-size:20px;line-height:1}
+        .zoom-tools .zoom-reset{font-size:13px;font-variant-numeric:tabular-nums}
+        .resume{position:absolute;z-index:2;border:1px solid #ffffff50;border-radius:22px;background:#081116ec;color:white;padding:12px 18px;min-height:44px}
+        video.priming{opacity:0;pointer-events:none}
         .toolbar{display:grid;grid-template-columns:repeat(auto-fit,minmax(72px,1fr));gap:6px;padding:16px 10px 10px}
         button{font:inherit;cursor:pointer;touch-action:manipulation}button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}button:disabled{opacity:.35;cursor:default}
         .action{min-width:0;min-height:68px;padding:8px 2px;border:1px solid #ffffff13;border-radius:14px;background:#1c2c36;color:#d1dce2;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:7px;font-size:12px}
         .action span{max-width:100%;overflow-wrap:anywhere;line-height:1.2}
         svg{width:23px;height:23px}.action[aria-pressed=true]{background:#75e5c21c;color:var(--accent);border-color:#75e5c27a}.action.working{opacity:.65}
         .status{margin:0;padding:4px 18px 17px;min-height:32px;color:#a7bac6;font-size:12px;line-height:1.5}.status.error{color:#ffc0af}.hint{color:#718793;font-size:10px;letter-spacing:.5px;text-align:right;padding:0 18px 12px}
-        [hidden]{display:none!important}:host(:fullscreen){background:#081116;display:grid;place-items:center} :host(:fullscreen) ha-card{width:min(100vw,1100px)}
+        [hidden]{display:none!important}:host(:fullscreen){background:#081116;display:grid;place-items:center} :host(:fullscreen) ha-card{width:min(100vw,1100px);max-height:100dvh;overflow:auto}
+        :host(:fullscreen) .screen{max-height:100dvh;width:100%}
+        @media(orientation:landscape) and (min-width:600px){
+          :host(:fullscreen) ha-card{display:grid;grid-template-columns:minmax(0,1fr) clamp(220px,30vw,340px);align-items:center}
+          :host(:fullscreen) ha-card>*{grid-column:2}
+          :host(:fullscreen) header,:host(:fullscreen) .hint{display:none}
+          :host(:fullscreen) .screen{grid-column:1;grid-row:1/10;position:sticky;top:0;align-self:start;height:100dvh;aspect-ratio:auto}
+          :host(:fullscreen) .channels{padding:10px 12px 0}
+          :host(:fullscreen) .action{min-height:44px}
+        }
         @media(max-width:360px){header{padding:15px}.toolbar{gap:4px;padding:12px 8px}.action{font-size:11px}}
         .toolbar{display:flex;flex-direction:column;gap:10px;padding:12px}
         .listening-tools,.output-tools,.photo-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -623,6 +643,9 @@ class WelcomeEyeCard extends HTMLElement {
         <div class="channels" hidden><button class="channel-1" aria-pressed="true">Entrée 1</button><button class="channel-2" aria-pressed="false">Entrée 2</button></div>
         <div class="screen"><img class="poster" hidden alt=""><video hidden playsinline autoplay muted></video><button class="open" aria-label="Ouvrir la vidéo">${svg('play')}</button>
           <p class="poster-label" hidden></p><span class="connecting" hidden></span>
+          <div class="live-surface" hidden></div>
+          <button class="resume" hidden></button>
+          <div class="screen-tools zoom-tools" hidden><button class="zoom-out" hidden>−</button><button class="zoom-reset" hidden></button><button class="zoom-in">+</button></div>
           <div class="screen-tools"><button class="full" title="Plein écran" aria-label="Plein écran">${svg('full')}</button><button class="close" hidden title="Fermer et libérer la vidéo" aria-label="Fermer la vidéo">${svg('close')}</button></div>
         </div>
         <div class="toolbar">
@@ -645,17 +668,20 @@ class WelcomeEyeCard extends HTMLElement {
         <div class="hint">PHILIPS WELCOMEEYE · LOCAL</div>
       </ha-card>`;
     this._video = this.shadowRoot.querySelector('video');
+    this._initLiveGestures();
+    this._fullscreenChanged=()=>{this._resetLiveView();this._render();};
+    this.shadowRoot.querySelector('ha-card').addEventListener('click',event=>{
+      if (event.isTrusted && event.target.closest('button:not(:disabled)')) this._haptic();
+    },true);
+    this.shadowRoot.querySelector('.resume').onclick=()=>this._playVideo();
     this.shadowRoot.querySelector('.open').onclick = () => this._open();
     this.shadowRoot.querySelector('.close').onclick = () => this._close();
     this.shadowRoot.querySelector('.full').onclick = () => this._fullscreen();
     this.shadowRoot.querySelector('.sound').onclick = () => {
       if (!this._connected) return;
-      const generation = this._generation;
       const player = this._hls || this._video;
       player.muted = !player.muted;
-      if (!this._hls) Promise.resolve(this._video.play()).catch(() => {
-        if (generation === this._generation) this._message(this._t("Lecture du son bloquée par le navigateur"), true);
-      });
+      if (!this._hls) this._playVideo();
       this._render();
     };
     this.shadowRoot.querySelector('.mic').onclick = () => this._toggleMicrophone();
@@ -673,7 +699,7 @@ class WelcomeEyeCard extends HTMLElement {
     for (const field of NAME_FIELDS) {
       if (config[field] !== undefined && (typeof config[field] !== 'string' || config[field].length > 64)) throw new Error(this._t("Nom d’entrée invalide (64 caractères maximum)"));
     }
-    for (const field of ['show_last_photo','show_history','autoplay','echo_cancellation','noise_suppression','auto_gain_control','show_stream_stats',...CONFIRM_FIELDS]) {
+    for (const field of ['show_last_photo','show_history','autoplay','echo_cancellation','noise_suppression','auto_gain_control','show_stream_stats','haptic_feedback',...CONFIRM_FIELDS]) {
       if (config[field] !== undefined && typeof config[field] !== 'boolean') throw new Error(this._t('Option invalide'));
     }
     if (config.layout !== undefined && !['full','compact'].includes(config.layout)) throw new Error(this._t('Option invalide'));
@@ -729,6 +755,9 @@ class WelcomeEyeCard extends HTMLElement {
     }
     this._watchConnection();
     document.addEventListener('visibilitychange', this._visibility);
+    document.addEventListener('fullscreenchange',this._fullscreenChanged);
+    document.addEventListener('webkitfullscreenchange',this._fullscreenChanged);
+    window.addEventListener('resize',this._resizeLive);
     window.addEventListener('pagehide', this._pagehide);
     this._render();
     this._refreshSettings();
@@ -736,6 +765,9 @@ class WelcomeEyeCard extends HTMLElement {
   }
   disconnectedCallback() {
     document.removeEventListener('visibilitychange', this._visibility);
+    document.removeEventListener('fullscreenchange',this._fullscreenChanged);
+    document.removeEventListener('webkitfullscreenchange',this._fullscreenChanged);
+    window.removeEventListener('resize',this._resizeLive);
     window.removeEventListener('pagehide', this._pagehide);
     this._metadataConnection?.removeEventListener?.('ready',this._connectionReady);
     this._metadataConnection=null;
@@ -1003,6 +1035,109 @@ class WelcomeEyeCard extends HTMLElement {
     viewer.show(this._photos,this._photos.indexOf(photo),{resolve:p=>this._photoUrl(p),label:p=>this._photoLabel(p),opener,
       labels:{previous:this._t('Photo précédente'),next:this._t('Photo suivante'),close:this._t('Fermer'),in:this._t('Zoom avant'),out:this._t('Zoom arrière'),reset:this._t('Réinitialiser le zoom'),loading:this._t('Chargement des photos…'),error:this._t('Photo indisponible')}});
   }
+  async _playVideo() {
+    // Resume only the attached stream. A browser playback refusal must not
+    // negotiate another viewer or request microphone access.
+    const video=this._video,attempt=++this._playAttempt;
+    if (!this._pc || !video.srcObject || !this.isConnected || document.hidden) return;
+    const current=()=>this._video===video && attempt===this._playAttempt && !!this._pc;
+    try {
+      await video.play();
+      if (current() && this._playBlocked) {this._playBlocked=false;this._render();}
+    } catch (error) {
+      if (!current() || error?.name==='AbortError') return;
+      this._playBlocked=true;
+      if (!video.muted) {
+        video.muted=true;
+        this._message(this._t("Lecture du son bloquée par le navigateur"),true);
+        // Autoplay policies often permit muted playback. Try it once.
+        return this._playVideo();
+      }
+      this._render();
+    }
+  }
+  _haptic() {
+    // Let HA Companion honour its own vibration and accessibility preferences.
+    if (this._config?.haptic_feedback && !this._preview)
+      this.dispatchEvent(new CustomEvent('haptic',{bubbles:true,composed:true,detail:'light'}));
+  }
+  _initLiveGestures() {
+    const q=s=>this.shadowRoot.querySelector(s),surface=q('.live-surface');
+    this._playAttempt=0;this._livePointers=new Map();
+    this._zoom=1;this._panX=this._panY=0;
+    this._resizeLive=()=>{if (this._zoom>1) this._setLiveZoom(this._zoom);};
+    q('.zoom-in').onclick=()=>this._setLiveZoom(this._zoom+.5);
+    q('.zoom-out').onclick=()=>this._setLiveZoom(this._zoom-.5);
+    q('.zoom-reset').onclick=()=>this._resetLiveView();
+    const points=this._livePointers;
+    const geometry=()=>{
+      const [a,b]=points.values();
+      return b ? {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.hypot(a.x-b.x,a.y-b.y)} : a;
+    };
+    surface.onpointerdown=e=>{
+      if (e.button!==0 || surface.hidden || points.size>=2) return;
+      surface.setPointerCapture(e.pointerId);
+      points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      this._tapStart=points.size===1 ? {x:e.clientX,y:e.clientY,time:e.timeStamp} : null;
+      if (points.size>1) this._lastTap=null;
+    };
+    surface.onpointermove=e=>{
+      if (!points.has(e.pointerId)) return;
+      const before=geometry();
+      points.set(e.pointerId,{x:e.clientX,y:e.clientY});
+      const after=geometry(),tap=this._tapStart;
+      if (tap && Math.hypot(after.x-tap.x,after.y-tap.y)>8) this._tapStart=null;
+      if (points.size===1 && this._zoom===1) return;
+      const rect=surface.getBoundingClientRect();
+      const scale=Math.min(4,Math.max(1,before.d>1 ? this._zoom*after.d/before.d : this._zoom));
+      // Scale around the pinch midpoint, in untransformed screen coordinates.
+      const k=scale/this._zoom;
+      this._setLiveZoom(scale,
+        after.x-before.x+k*this._panX+(1-k)*(before.x-rect.left-rect.width/2),
+        after.y-before.y+k*this._panY+(1-k)*(before.y-rect.top-rect.height/2));
+    };
+    surface.onpointerup=surface.onpointercancel=surface.onlostpointercapture=e=>{
+      if (!points.delete(e.pointerId)) return;
+      const tap=this._tapStart,prior=this._lastTap;
+      this._tapStart=this._lastTap=null;
+      if (e.type!=='pointerup' || !tap || e.pointerType==='mouse' || e.timeStamp-tap.time>300
+          || Math.hypot(tap.x-e.clientX,tap.y-e.clientY)>8) return;
+      this._touchEnd=e.timeStamp;
+      if (prior && e.timeStamp-prior.time<=340 && Math.hypot(prior.x-tap.x,prior.y-tap.y)<32) {
+        this._haptic();this._fullscreen();
+      } else this._lastTap={...tap,time:e.timeStamp};
+    };
+    surface.ondblclick=e=>{
+      if (surface.hidden || (e.sourceCapabilities?.firesTouchEvents!==false && e.timeStamp-this._touchEnd<600)) return;
+      this._fullscreen();
+    };
+  }
+  _resetLiveView() {
+    this._livePointers.clear();
+    this._tapStart=this._lastTap=null;
+    this._setLiveZoom(1,0,0);
+  }
+  _setLiveZoom(scale,x=this._panX,y=this._panY) {
+    const q=s=>this.shadowRoot.querySelector(s),surface=q('.live-surface');
+    const player=this._hls || this._video;
+    this._zoom=scale=Math.min(4,Math.max(1,scale));
+    const clamp=(n,span)=>Math.sign(n)*Math.min(Math.abs(n),Math.max(0,span)/2);
+    // Keep letterboxing from turning into blank space while dragging.
+    const w=surface.clientWidth || 0,h=surface.clientHeight || 0;
+    const fit=player.videoWidth && player.videoHeight ? Math.min(w/player.videoWidth,h/player.videoHeight) : 0;
+    this._panX=clamp(x,(fit ? fit*player.videoWidth : w)*scale-w);
+    this._panY=clamp(y,(fit ? fit*player.videoHeight : h)*scale-h);
+    if (player.style) player.style.transform=scale===1 ? '' :
+      'translate('+this._panX+'px,'+this._panY+'px) scale('+scale+')';
+    surface.classList.toggle('panned',scale>1);
+    const reset=q('.zoom-reset'),out=q('.zoom-out'),inside=q('.zoom-in');
+    reset.textContent=Math.round(scale*100)+'%';
+    reset.hidden=out.hidden=scale===1;
+    inside.disabled=scale===4;
+    const focus=this.shadowRoot.activeElement;
+    if (reset.hidden && (focus===reset || focus===out)) inside.focus();
+    if (inside.disabled && focus===inside) reset.focus();
+  }
   async _fullscreen() {
     try {
       if (document.fullscreenElement || document.webkitFullscreenElement) {
@@ -1011,9 +1146,14 @@ class WelcomeEyeCard extends HTMLElement {
         await exit.call(document);
       } else {
         const enter = this.requestFullscreen || this.webkitRequestFullscreen;
-        if (!enter) throw new Error();
-        await enter.call(this);
+        if (enter) await enter.call(this);
+        else if (this._videoReady && this._video.webkitEnterFullscreen) {
+          // Native iPhone fullscreen hides the card's microphone switch.
+          if (this._mic || this._micPending) this._stopMicrophone();
+          this._video.webkitEnterFullscreen();
+        } else throw new Error();
       }
+      this._render();
     } catch { this._message(this._t("Plein écran indisponible dans ce navigateur"), true); }
   }
   _message(text, error=false, retryVideo=false) {
@@ -1025,21 +1165,29 @@ class WelcomeEyeCard extends HTMLElement {
     const q = s => this.shadowRoot.querySelector(s);
     this.setAttribute('layout',this._config?.layout || 'full');
     this.setAttribute('appearance',this._config?.appearance || 'welcomeeye');
-    q('.full').title=this._t('Plein écran');q('.full').setAttribute('aria-label',this._t('Plein écran'));
+    const full=this.getRootNode?.().fullscreenElement===this || document.webkitFullscreenElement===this;
+    for (const [selector,label] of [['.full',full?'Quitter le plein écran':'Plein écran'],['.zoom-in','Zoom avant'],['.zoom-out','Zoom arrière'],['.zoom-reset','Réinitialiser le zoom']]) {
+      q(selector).title=this._t(label);q(selector).setAttribute('aria-label',this._t(label));
+    }
     q('.close').title=this._t('Fermer et libérer la vidéo');
     const available = this._cameraAvailable();
     const active = !!(this._opening || this._pc || this._hls || this._fallbackPending);
     const hasVideo = !!(this._connected && (this._hls || (this._pc && this._videoReady)));
-    // Android/WebView may paint native play UI even without a source or
-    // controls. Keep it hidden until this session has decoded video data.
-    this._video.hidden=!(hasVideo && this._pc && !this._hls);
-    this._video.setAttribute('aria-hidden',String(this._video.hidden));
+    // Keep an attached video in the layout for mobile decoders. Until a
+    // decoded frame arrives, the poster covers it and native UI stays invisible.
+    const priming=!!(this._pc && this._hasVideoTrack && !hasVideo);
+    this._video.hidden=!priming && !(hasVideo && this._pc && !this._hls);
+    this._video.classList.toggle('priming',priming);
+    this._video.setAttribute('aria-hidden',String(priming || this._video.hidden));
+    q('.zoom-tools').hidden=q('.live-surface').hidden=!hasVideo;
+    q('.resume').hidden=!(this._pc && this._connected && this._playBlocked);
+    q('.resume').textContent=this._t('Reprendre la lecture');
     const muted = (this._hls || this._video).muted;
     q('.poster').hidden=hasVideo || !this._posterUrl || this._config?.show_last_photo===false;
     q('.poster').alt=this._t('Photos enregistrées');
     q('.poster-label').hidden=q('.poster').hidden;
     q('.poster-label').textContent=this._t('Photo enregistrée · ')+this._photoLabel(this._photos[0])+(this._channels?.length===2 ? ' · '+this._channelName(this._channelNumber()) : '');
-    q('.connecting').hidden=!active || hasVideo;q('.connecting').textContent=this._t('Connexion en cours…');
+    q('.connecting').hidden=!active || hasVideo || !q('.resume').hidden;q('.connecting').textContent=this._t('Connexion en cours…');
     q('.retry').hidden=!this._retryable || active;q('.retry').textContent=this._t('Réessayer la vidéo');q('.retry').disabled=!available;
     q('.history').hidden=this._config?.show_history===false;q('.history span').textContent=this._t('Historique');
     q('.history').disabled=this._settings?.photo_history_supported!==true;
@@ -1065,12 +1213,12 @@ class WelcomeEyeCard extends HTMLElement {
     q('.open').hidden = active;
     q('.open').disabled = !available || !!this._switching || !!this._outputBusy;
     q('.close').hidden = !active;
-    q('.badge').textContent = hasVideo ? (this._hls ? this._t("VIA HOME ASSISTANT") : this._t("EN DIRECT")) : active ? this._t("CONNEXION") : this._t("INTERPHONE");
-    q('.badge').classList.toggle('live', hasVideo);
+    q('.badge').textContent = !q('.resume').hidden ? this._t("EN PAUSE") : hasVideo ? (this._hls ? this._t("VIA HOME ASSISTANT") : this._t("EN DIRECT")) : active ? this._t("CONNEXION") : this._t("INTERPHONE");
+    q('.badge').classList.toggle('live', hasVideo && q('.resume').hidden);
     q('.sound').disabled = !this._connected;
     q('.sound').setAttribute('aria-pressed', String(!muted));
     q('.sound span').textContent = muted ? this._t("Son coupé") : this._t("Son actif");
-    q('.mic').disabled = !this._connected || !this._settings?.microphone_allowed || this._channel?.readyState !== 'open';
+    q('.mic').disabled = this._playBlocked || !this._connected || !this._settings?.microphone_allowed || this._channel?.readyState !== 'open';
     q('.mic').setAttribute('aria-pressed', String(!!this._mic));
     q('.mic span').textContent = this._hls ? this._t("Micro indisponible") : this._micPending ? this._t("Annuler micro") : this._mic ? this._t("Micro actif") : this._t("Micro coupé");
     for (const [target,descriptor] of Object.entries(OUTPUT_TARGETS)) {
@@ -1097,7 +1245,7 @@ class WelcomeEyeCard extends HTMLElement {
     for (const item of Object.values(OUTPUT_TARGETS)) q(item.selector).classList.toggle('wide',visibleOutputs.length===3 && q(item.selector)===visibleOutputs.at(-1));
     q('.photo-tools').hidden=q('.snapshot').hidden && q('.history').hidden;
     if (this._statusMessage) this._status=this._statusMessage();
-    q('.status').textContent = this._t(this._status);
+    q('.status').textContent = !q('.resume').hidden ? this._t('Reprendre la lecture') : this._t(this._status);
     q('.status').classList.toggle('error', !!this._error);
   }
   async _readOpenSettings(entity) {
@@ -1203,15 +1351,33 @@ class WelcomeEyeCard extends HTMLElement {
       video.setAttribute('playsinline','');video.setAttribute('muted','');
       this._video.replaceWith(video);this._video=video;this._videoReady=false;
       const remote = this._remote = new MediaStream();
-      video.onloadeddata=video.oncanplay=video.onresize=()=>{
-        if (generation!==this._generation || this._pc!==pc || this._video!==video
-            || video.srcObject!==remote || !this.isConnected || document.hidden
+      const current=()=>generation===this._generation && this._pc===pc && this._video===video
+        && video.srcObject===remote && this.isConnected && !document.hidden;
+      video.onvolumechange=()=>{if (current()) this._render();};
+      video.onpause=()=>{
+        if (current() && this._connected && this._videoReady && video.paused) {
+          this._playBlocked=true;
+          if (this._mic || this._micPending) {
+            this._stopMicrophone();
+            this._message(this._t("Micro coupé"));
+          } else this._render();
+        }
+      };
+      video.onplaying=()=>{
+        if (!current()) return;
+        this._playBlocked=false;
+        if (!this._videoReady) video.onloadeddata?.();
+        this._render();
+      };
+      const frameReady=()=>{
+        if (!current()
             || video.readyState<2 || !video.videoWidth || !video.videoHeight) return;
-        this._videoReady=true;
-        clearTimeout(this._firstFrameTimeout);
+        this._videoReady=true;this._awaitFreshFrame=false;
+        clearTimeout(this._firstFrameTimeout);this._firstFrameTimeout=null;
         video.onloadeddata=video.oncanplay=video.onresize=null;
         this._render();
       };
+      video.onloadeddata=video.oncanplay=video.onresize=frameReady;
       video.srcObject=remote;
       pc.addTransceiver('video', {direction:'recvonly'});
       this._audioSender = pc.addTransceiver('audio', {direction:'sendrecv'}).sender;
@@ -1243,14 +1409,30 @@ class WelcomeEyeCard extends HTMLElement {
         this._message(this._t("Micro actif — vous pouvez parler"));
       };
       pc.ontrack = event => {
-        if (generation !== this._generation) return;
-        this._remote.addTrack(event.track);
-        Promise.resolve(this._video.play()).catch(() => {});
+        if (!current()) return;
+        remote.addTrack(event.track);
+        if (event.track.kind==='video') {
+          this._hasVideoTrack=true;
+          this._render();
+        }
+        event.track.onunmute=()=>{
+          if (!current()) return;
+          video.onloadeddata?.();
+          if (video.paused && !this._playBlocked) this._playVideo();
+        };
+        this._playVideo();
       };
       pc.onconnectionstatechange = () => {
         if (generation !== this._generation) return;
         if (pc.connectionState === 'connected') {
           clearTimeout(this._connectTimeout); clearTimeout(this._disconnectTimeout);
+          if (this._awaitFreshFrame && this._frameCallback==null) {
+            this._frameCallback=video.requestVideoFrameCallback(()=>{
+              if (!current()) return;
+              this._frameCallback=null;
+              if (pc.connectionState==='connected') frameReady();
+            });
+          }
           if (!this._videoReady && !this._firstFrameTimeout) {
             this._firstFrameTimeout=setTimeout(()=>{
               if (this._pc!==pc || generation!==this._generation || this._videoReady) return;
@@ -1258,7 +1440,10 @@ class WelcomeEyeCard extends HTMLElement {
               this._message(this._t("Aucune image reçue. Rouvrez la vidéo pour réessayer."),true,true);
             },15000);
           }
-          this._connected=true; this._message(()=>this._videoReady
+          this._connected=true;
+          video.onloadeddata?.();
+          if (video.paused && this._hasVideoTrack && !this._playBlocked) this._playVideo();
+          this._message(()=>this._videoReady
             ? this._videoLabel()+this._t(" en direct · micro coupé")
             : this._t("Connexion ")+this._videoLabel(false)+'…');
         } else if (pc.connectionState === 'failed') {
@@ -1267,6 +1452,13 @@ class WelcomeEyeCard extends HTMLElement {
           this._close(); this._message(this._t("Connexion interrompue. Rouvrez la vidéo pour réessayer."),true,true);
         } else if (pc.connectionState === 'disconnected') {
           this._connected=false;
+          ++this._playAttempt;
+          video.muted=true;
+          // Do not mistake the last decoded picture for a recovered stream.
+          if (this._videoReady && video.requestVideoFrameCallback) {
+            this._videoReady=false;
+            this._awaitFreshFrame=true;
+          }
           this._stopMicrophone();
           clearTimeout(this._disconnectTimeout);
           this._message(this._t("Connexion interrompue · micro coupé"),true);
@@ -1375,7 +1567,7 @@ class WelcomeEyeCard extends HTMLElement {
   async _toggleMicrophone() {
     if (!this._supports('talkback')) return;
     if (this._mic || this._micPending) { this._stopMicrophone(); this._message(this._t("Micro coupé")); return; }
-    if (!this._connected || !this._settings?.microphone_allowed || this._channel?.readyState !== 'open') return;
+    if (this._playBlocked || !this._connected || !this._settings?.microphone_allowed || this._channel?.readyState !== 'open') return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       this._message(this._t("Pour le micro, ouvrez Home Assistant en HTTPS puis autorisez le microphone."),true); return;
     }
@@ -1511,18 +1703,25 @@ class WelcomeEyeCard extends HTMLElement {
             if (!/^[a-f0-9]{32}$/.test(request.token || '')) throw new Error(this._t("Session de lecteur inconnue"));
             const result=await this._hass.callWS({type:'welcomeeye_local/player_stop',entity_id:request.entity,session_id:request.token});
             if (result?.stopped!==true) throw new Error(this._t("Arrêt du lecteur non confirmé"));
+          } else if (!(await this._unsubscribeRequest(request))) {
+            throw new Error(this._t("Arrêt du lecteur non confirmé"));
           }
         })(),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(this._t("Arrêt du lecteur non confirmé"))),30000);})]);
         return true;
       } catch {return false;}
-      finally {clearTimeout(timer);request.abandoned=true;await this._unsubscribeRequest(request);}
+      finally {
+        clearTimeout(timer);request.abandoned=true;
+        // An acknowledged player_stop has already released the media lease.
+        // Never let a stalled WebSocket unsubscribe defeat the release deadline.
+        void this._unsubscribeRequest(request);
+      }
     })();
     return request.release;
   }
   async _unsubscribeRequest(request) {
-    if (!request.unsubscribe || request.unsubscribed) return;
+    if (!request.unsubscribe || request.unsubscribed) return false;
     request.unsubscribed=true;
-    try {await request.unsubscribe();} catch { /* Transport may already be closed. */ }
+    try {await request.unsubscribe();return true;} catch {return false;}
   }
   _renderStats() {
     const q=s=>this.shadowRoot.querySelector(s);q('.stream-quality').hidden=this._config?.show_stream_stats!==true;
@@ -1587,6 +1786,14 @@ class WelcomeEyeCard extends HTMLElement {
     ++this._generation;
     this._connected=false;
     this._videoReady=false;
+    this._resetLiveView();
+    ++this._playAttempt;
+    this._playBlocked=this._hasVideoTrack=this._awaitFreshFrame=false;
+    if (this._frameCallback!=null) this._video.cancelVideoFrameCallback?.(this._frameCallback);
+    this._frameCallback=null;
+    this._video.onvolumechange=this._video.onpause=this._video.onplaying=null;
+    this._video.muted=true;
+    if (this._hls) this._hls.muted=true;
     this._video.onloadeddata=this._video.oncanplay=this._video.onresize=null;
     this._stopStats();
     this._autoOwned=false;
@@ -1607,7 +1814,7 @@ class WelcomeEyeCard extends HTMLElement {
     const pc=this._pc, channel=this._channel;this._pc=null;this._channel=null;this._audioSender=null;this._senderUpdate=null;
     if (channel) channel.onopen=channel.onclose=channel.onmessage=null;
     if (pc) {pc.onconnectionstatechange=pc.ontrack=null;pc.close();}
-    this._remote?.getTracks().forEach(t=>t.stop()); this._remote=null;
+    this._remote?.getTracks().forEach(t=>{t.onunmute=null;t.stop();});this._remote=null;
     this._video.srcObject=null;
     const request=this._viewerRequest;this._viewerRequest=null;
     const previous=this._closePromise;
@@ -1662,8 +1869,8 @@ class WelcomeEyeCardEditor extends HTMLElement {
     if (!this.shadowRoot || !this._config) return;
     const labels={name:'Titre de la carte',layout:'Présentation',appearance:'Apparence',
       show_last_photo:'Afficher la dernière photo enregistrée',show_history:'Afficher l’historique des photos',
-      autoplay:'Lecture automatique',auto_close:'Fermeture automatique du direct',echo_cancellation:'Réduction de l’écho',noise_suppression:'Réduction du bruit',auto_gain_control:'Gain automatique du micro',show_stream_stats:'Afficher la qualité du direct'};
-    const defaults={name:'WelcomeEye',layout:'full',appearance:'welcomeeye',show_last_photo:true,show_history:true,autoplay:false,auto_close:0,echo_cancellation:true,noise_suppression:true,auto_gain_control:true,show_stream_stats:false};
+      autoplay:'Lecture automatique',auto_close:'Fermeture automatique du direct',echo_cancellation:'Réduction de l’écho',noise_suppression:'Réduction du bruit',auto_gain_control:'Gain automatique du micro',show_stream_stats:'Afficher la qualité du direct',haptic_feedback:'Retour haptique des boutons'};
+    const defaults={name:'WelcomeEye',layout:'full',appearance:'welcomeeye',show_last_photo:true,show_history:true,autoplay:false,auto_close:0,echo_cancellation:true,noise_suppression:true,auto_gain_control:true,show_stream_stats:false,haptic_feedback:false};
     for (const [key,label] of Object.entries(labels)) {
       const field=this.shadowRoot.querySelector('.option-'+key),span=this.shadowRoot.querySelector('.option-'+key+'-row span');
       if (!field || !span) continue;
@@ -1715,6 +1922,7 @@ class WelcomeEyeCardEditor extends HTMLElement {
       <label class="option-noise_suppression-row check-row"><input class="option-noise_suppression" type="checkbox"><span></span></label>
       <label class="option-auto_gain_control-row check-row"><input class="option-auto_gain_control" type="checkbox"><span></span></label>
       <p class="microphone-processing"></p>
+      <label class="option-haptic_feedback-row check-row"><input class="option-haptic_feedback" type="checkbox"><span></span></label>
       <label class="option-show_stream_stats-row check-row"><input class="option-show_stream_stats" type="checkbox"><span></span></label>`;
     this._picker=this.shadowRoot.querySelector('ha-entity-picker');
     Object.assign(this._picker,{hass:this._hass,value:this._config.entity,includeDomains:['camera'],label:this._t("Caméra WelcomeEye")});
@@ -1729,7 +1937,7 @@ class WelcomeEyeCardEditor extends HTMLElement {
       });
     }
     this.shadowRoot.querySelector('.option-name').addEventListener('input',event=>this._changed('name',String(event.target.value).slice(0,64)));
-    for (const key of ['layout','appearance','show_last_photo','show_history','autoplay','auto_close','echo_cancellation','noise_suppression','auto_gain_control','show_stream_stats',...CONFIRM_FIELDS]) {
+    for (const key of ['layout','appearance','show_last_photo','show_history','autoplay','auto_close','echo_cancellation','noise_suppression','auto_gain_control','show_stream_stats','haptic_feedback',...CONFIRM_FIELDS]) {
       this.shadowRoot.querySelector('.option-'+key).addEventListener('change',event=>{
         const value=event.target.type==='checkbox' ? event.target.checked : key==='auto_close' ? Number(event.target.value) : event.target.value;
         this._changed(key,value);

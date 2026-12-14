@@ -11,7 +11,7 @@ before(async()=>{browser=await chromium.launch({headless:true,...(channel?{chann
 after(async()=>{await browser?.close();});
 
 async function fixture(t,config={}) {
-  const context=await browser.newContext({viewport:{width:460,height:980}}),page=await context.newPage(),errors=[],requests=[];
+  const context=await browser.newContext({viewport:{width:460,height:980},hasTouch:true}),page=await context.newPage(),errors=[],requests=[];
   await context.route('**/*',async route=>{
     const url=new URL(route.request().url());requests.push(url.pathname);
     if(url.origin!=='https://ha.test') throw new Error('Unexpected destination');
@@ -90,11 +90,14 @@ test('native graphical editor persists presentation options, independent toggles
   await page.locator('welcomeeye-card-editor .option-noise_suppression').uncheck();
   await page.locator('welcomeeye-card-editor .option-auto_gain_control').uncheck();
   await page.locator('welcomeeye-card-editor .option-show_stream_stats').check();
+  const feedback=page.locator('welcomeeye-card-editor .option-haptic_feedback');
+  assert.equal(await feedback.isChecked(),false);
+  await feedback.check();
   await page.locator('welcomeeye-card-editor .gate-2-name').fill('Garage');
   const edited=await page.evaluate(()=>edited);
   assert.equal(edited.layout,'compact');assert.equal(edited.appearance,'theme');assert.equal(edited.auto_close,60);
   assert.equal(edited.autoplay,true);assert.equal(edited.show_last_photo,false);assert.equal(edited.gate_2_name,'Garage');
-  assert.equal(edited.echo_cancellation,false);assert.equal(edited.noise_suppression,false);assert.equal(edited.auto_gain_control,false);assert.equal(edited.show_stream_stats,true);
+  assert.equal(edited.echo_cancellation,false);assert.equal(edited.noise_suppression,false);assert.equal(edited.auto_gain_control,false);assert.equal(edited.show_stream_stats,true);assert.equal(edited.haptic_feedback,true);
   assert.match(await page.locator('welcomeeye-card-editor .independent-audio').textContent(),/indépendants/);
   assert.match(await page.locator('welcomeeye-card-editor .autoplay-warning').textContent(),/interrompre/);
   assert.equal(await page.evaluate(()=>calls.some(c=>c.service||c.type.includes('offer'))),false);
@@ -235,12 +238,15 @@ test('native video keeps the saved poster until a decoded current-session frame 
 test('first viewer decodes browser loopback video, controls sound and microphone independently and reopens after release',async t=>{
   const page=await fixture(t,{show_stream_stats:true,show_last_photo:false,show_history:false});
   await page.setViewportSize({width:390,height:844});
-  await page.evaluate(()=>{
+  await page.evaluate(async()=>{
     settings.stop_supported=true;
     settings.trickle_ice=true;
     settings.configuration={iceServers:[]};
     window.sessions=[];
     window.microphones=[];
+    const picture=new Image();
+    picture.src='/media/local/WelcomeEye/fixture.svg';
+    await picture.decode();
     const audio=new AudioContext();
     navigator.mediaDevices.getUserMedia=async()=>{
       const stream=audio.createMediaStreamDestination().stream;
@@ -289,6 +295,8 @@ test('first viewer decodes browser loopback video, controls sound and microphone
       session.draw=setInterval(()=>{
         ctx.fillStyle=alternate?'#225577':'#337755';
         ctx.fillRect(0,0,canvas.width,canvas.height);
+        ctx.drawImage(picture,0,0,canvas.width,canvas.height);
+        ctx.fillRect(alternate?35:42,83,10,5);
         alternate=!alternate;
       },100);
       session.track=canvas.captureStream(10).getVideoTracks()[0];
@@ -312,6 +320,13 @@ test('first viewer decodes browser loopback video, controls sound and microphone
   assert.equal(await card.locator('video').evaluate(v=>v.playsInline && v.muted && v.videoWidth>0 && v.videoHeight>0),true);
   assert.equal(await card.locator('video').evaluate(v=>v.srcObject.getAudioTracks().length),1);
   assert.deepEqual(await page.evaluate(()=>[sessions.length,microphones.length]),[1,0]);
+  await card.locator('.zoom-in').click();
+  assert.match(await card.locator('video').evaluate(v=>v.style.transform),/scale\(1\.5\)/);
+  if(process.env.WELCOMEEYE_PREVIEW_OUTPUT) {
+    fs.mkdirSync(process.env.WELCOMEEYE_PREVIEW_OUTPUT,{recursive:true});
+    await card.screenshot({path:path.join(process.env.WELCOMEEYE_PREVIEW_OUTPUT,'live-zoom.png')});
+  }
+  await card.locator('.zoom-reset').click();
   await card.locator('.stream-quality summary').click();
   await page.waitForFunction(()=>card._statsData?.frames_decoded>0);
   for(const key of ['packets_received','frames_received','frames_decoded']){
@@ -335,6 +350,51 @@ test('first viewer decodes browser loopback video, controls sound and microphone
   await card.locator('button.close').click();
   await page.waitForFunction(()=>sessions[1].unsubscribes===1);
   assert.deepEqual(await page.evaluate(()=>sessions.map(session=>session.stops)),[1,1]);
+});
+
+test('touch zoom, haptics and fullscreen are local to the live picture',async t=>{
+  const page=await fixture(t,{layout:'compact'});
+  await page.setViewportSize({width:360,height:800});
+  const card=page.locator('welcomeeye-card'),surface=card.locator('.live-surface');
+  assert.equal(await surface.isVisible(),false);
+  await page.evaluate(()=>{
+    window.pulses=[];
+    window.addEventListener('haptic',event=>pulses.push(event.detail));
+    // Inject a connected local player without an offer or a camera request.
+    card._pc={close(){},getStats:async()=>new Map()};
+    card._connected=card._videoReady=true;
+    card._render();
+  });
+  await card.locator('.zoom-in').tap();
+  assert.deepEqual(await page.evaluate(()=>[card._zoom,pulses]),[1.5,[]]);
+  await page.evaluate(()=>card.setConfig({...card._config,haptic_feedback:true}));
+  await card.locator('.zoom-reset').tap();
+  assert.deepEqual(await page.evaluate(()=>[card._zoom,pulses]),[1,['light']]);
+  const box=await surface.boundingBox(),x=box.x+box.width/2,y=box.y+box.height/2;
+  const session=await page.context().newCDPSession(page);
+  const touch=(type,distance)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:distance?
+    [{x:x-distance,y,id:1},{x:x+distance,y,id:2}]:[]});
+  await touch('touchStart',20);await touch('touchMove',45);await touch('touchEnd',0);
+  assert.ok(await page.evaluate(()=>card._zoom>2 && card._zoom<=4));
+  assert.equal(await page.evaluate(()=>pulses.length),1);
+  await page.touchscreen.tap(x,y);await page.touchscreen.tap(x,y);
+  await page.waitForFunction(()=>document.fullscreenElement===card &&
+    card.shadowRoot.querySelector('.full').getAttribute('aria-label')==='Quitter le plein écran',null,{timeout:3500});
+  await card.locator('.full').tap();
+  await page.waitForFunction(()=>!document.fullscreenElement);
+  assert.deepEqual(await page.evaluate(()=>[card._zoom,card._video.muted,!!card._mic,pulses.length,
+    calls.some(c=>c.service||c.type.includes('offer'))]),[1,true,false,3,false]);
+  await page.setViewportSize({width:800,height:390});
+  await surface.dblclick();
+  await page.waitForFunction(()=>document.fullscreenElement===card);
+  const image=await surface.boundingBox(),sound=await card.locator('.sound').boundingBox();
+  assert.ok(image.x+image.width<=sound.x && sound.y+sound.height<=390);
+  await card.locator('.full').click();
+  await page.waitForFunction(()=>!document.fullscreenElement);
+  await card.locator('.zoom-in').tap();
+  await card.locator('.close').tap();
+  assert.equal(await page.evaluate(()=>card._zoom),1);
+  assert.equal(await surface.isVisible(),false);
 });
 
 test('real intersection observer never autoplays in preview or after manual close',async t=>{
