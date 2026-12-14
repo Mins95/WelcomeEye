@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.11-beta.1 - 2026-12-14
+
+- Connect V1 can now recover automatically when Google temporarily refuses cloud doorbell registration. A new enrollment rejected with `PHONE_REGISTRATION_ERROR` retries after 1 minute, then 5 minutes, then every 15 minutes. Saved installations keep their credentials.
+- Integration diagnostics now show the last recognized Google refusal, the retry reason and the scheduled delay. Unknown responses and configuration errors stop automatic registration.
+- For [issue #21](https://github.com/Mins95/WelcomeEye/issues/21), install this beta from HACS, restart Home Assistant and keep your existing entry. Leave V1 cloud notifications enabled and allow retries to finish. Once connected and subscribed, press the doorbell once and download diagnostics. [Troubleshooting](docs/v1-cloud-doorbell.md#registration-recovery-in-0411-beta1). To roll back, select 0.4.10 in HACS and restart Home Assistant.
+
 ## 0.4.10 - 2026-12-04
 
 - Fix the Home Assistant 2026.12 startup warning about the deprecated `UNDEFINED` alias. The main camera keeps the device name and the second entrance uses its existing translation.

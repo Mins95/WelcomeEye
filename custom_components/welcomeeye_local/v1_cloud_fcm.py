@@ -81,6 +81,12 @@ TIMESTAMP_STATUSES = frozenset({'unobserved', 'valid', 'invalid', 'conflicting',
 
 _TAGS = {0: HeartbeatPing, 1: HeartbeatAck, 3: LoginResponse, 4: Close,
          7: IqStanza, 8: DataMessageStanza, 10: StreamErrorStanza}
+# Only these exact codes may leave the GCM response parser.
+GCM_ERRORS = frozenset({
+    'PHONE_REGISTRATION_ERROR', 'SERVICE_NOT_AVAILABLE', 'INTERNAL_SERVER_ERROR',
+    'AUTHENTICATION_FAILED', 'INVALID_SENDER', 'INVALID_PARAMETERS',
+    'TOO_MANY_REGISTRATIONS', 'MISSING_SENDER', 'INVALID_REGISTRATION',
+})
 ERROR_REASONS = frozenset({
     'invalid_response', 'invalid_payload', 'closed', 'http_rejected',
     'response_too_large', 'invalid_checkin', 'identity_changed',
@@ -184,7 +190,7 @@ class FCMReceiver:
                       'delivered': 0, 'duplicates': 0, 'malformed': 0,
                       'ignored': 0, 'callback_errors': 0, 'acknowledged': 0,
                       'last_error': None, 'http_stage': None, 'http_status': None,
-                      'retry_after_seconds': None}
+                      'retry_after_seconds': None, 'gcm_error': None}
         self._diag.update(timestamp_source='none', timestamp_status='unobserved',
                           mcs_sent_present=False, mcs_sent_digits=0,
                           google_sent_time_present=False, google_sent_time_valid=False)
@@ -246,9 +252,10 @@ class FCMReceiver:
                 timeout=ClientTimeout(total=HTTP_TIMEOUT),
             ) as response:
                 self._diag['http_status'] = response.status
-                if response.status != 200:
+                if response.status != 200 or url == GCM_REGISTER_URL:
                     self._diag['retry_after_seconds'] = retry_after_seconds(
                         getattr(response, 'headers', {}).get('Retry-After'))
+                if response.status != 200:
                     # Never read/log an error body, URL with credentials or repr.
                     raise FCMError('http_rejected')
                 body = bytearray()
@@ -326,10 +333,16 @@ class FCMReceiver:
                      'Content-Type': 'application/x-www-form-urlencoded'},
             data={'app': 'org.chromium.linux', 'X-subtype': gcm['app_id'],
                   'device': gcm['android_id'], 'sender': GCM_SERVER_KEY_B64})
-        label, separator, token = result.decode('utf-8').strip().partition('=')
-        if label != 'token' or not separator:
+        # GCM also returns HTTP 200 on refusal. Never retain the response body.
+        label, _, value = result.strip().partition(b'=')
+        if label == b'Error':
+            code = value.decode('ascii', errors='replace')
+            self._diag['gcm_error'] = code if code in GCM_ERRORS else 'unknown'
             raise FCMError('registration_rejected')
-        gcm['token'] = _text(token)
+        if label != b'token' or not value or any(byte < 33 or byte > 126 for byte in value):
+            self._diag['gcm_error'] = 'malformed_response'
+            raise FCMError('registration_rejected')
+        gcm['token'] = _text(value.decode('ascii'))
         fid = bytearray(secrets.token_bytes(17))
         fid[0] = 0x70 | (fid[0] & 0x0f)
         installation = json.loads(await self._post(
@@ -365,6 +378,7 @@ class FCMReceiver:
         if self._register_task or self._run_task:
             raise FCMError('already_running')
         self._register_task = asyncio.current_task()
+        self._diag['gcm_error'] = None
         try:
             async with asyncio.timeout(REGISTER_TIMEOUT):
                 if self._credentials is not None:

@@ -15,6 +15,7 @@ import time
 import uuid
 
 from .capabilities import DeviceVariant, variant_for
+from .cloud_retry import MAX_RETRY_AFTER, RETRY_AFTER_TOO_LONG, fcm_retry_failure
 from .snapshot import _finish_task
 from .v1_cloud_protocol import (
     CloudProtocolError, build_check_request, build_subscription_request,
@@ -27,6 +28,8 @@ REQUEST_TIMEOUT = 12.0
 START_TIMEOUT = 60.0
 MAX_CONNECTION_ATTEMPTS = 3
 RECONNECT_DELAYS = (5.0, 30.0)
+REGISTRATION_DELAYS = (*RECONNECT_DELAYS, 60.0, 120.0, 300.0, 900.0)
+PHONE_REGISTRATION_DELAYS = (60.0, 300.0, 900.0)
 MAX_RING_AGE_SECONDS = 120
 SEEN_LIMIT = 256
 STORAGE_VERSION = 1
@@ -71,6 +74,7 @@ class V1CloudDoorbell:
         self._diag = {
             'status': 'disabled', 'registration_status': 'not_started',
             'subscription_status': 'not_started', 'connection_attempts': 0,
+            'retry_reason': None, 'next_retry_delay': None, 'last_gcm_error': None,
             'messages_received': 0, 'rings_received': 0, 'duplicate_messages': 0,
             'ignored_messages': 0, 'stale_messages': 0, 'malformed_messages': 0,
             'unavailable_timestamp_messages': 0, 'invalid_timestamp_messages': 0,
@@ -109,7 +113,7 @@ class V1CloudDoorbell:
         return {**self._diag, 'connected': self.connected,
                 'transport': 'fcm', 'scope': 'v1_doorbell_only',
                 'fcm': dict(self._transport_diag),
-                'automatic_connection_attempt_limit': MAX_CONNECTION_ATTEMPTS}
+                'quick_connection_attempts': MAX_CONNECTION_ATTEMPTS}
 
     def _remember_transport(self):
         method = getattr(self._receiver, 'diagnostics', None)
@@ -124,7 +128,10 @@ class V1CloudDoorbell:
             if type(value) is int and value >= 0:
                 self._transport_diag[name] = value
         reason = values.get('last_error')
-        from .v1_cloud_fcm import ERROR_REASONS
+        from .v1_cloud_fcm import ERROR_REASONS, GCM_ERRORS
+        code = values.get('gcm_error')
+        if isinstance(code, str) and (code in GCM_ERRORS or code in ('unknown', 'malformed_response')):
+            self._diag['last_gcm_error'] = code
         if reason is None or reason in ERROR_REASONS:
             self._transport_diag['last_error'] = reason
         stage = values.get('http_stage')
@@ -318,14 +325,42 @@ class V1CloudDoorbell:
             self._diag['cleanup_error_type'] = type(exc).__name__
             self._diag['subscription_status'] = 'cleanup_pending'
 
+    def _registration_retry(self, exc, failures):
+        """Only a temporary Google failure can extend the usual three attempts."""
+        from .v1_cloud_fcm import FCMError
+        delays = REGISTRATION_DELAYS
+        if isinstance(exc, FCMError) and exc.reason == 'registration_rejected':
+            values = self._receiver.diagnostics()
+            reason = values.get('gcm_error')
+            if reason == 'PHONE_REGISTRATION_ERROR' and self._data.get('credentials') is None:
+                # The rejected first enrollment never reached private storage.
+                # A later attempt will perform its own check-in.
+                delays = PHONE_REGISTRATION_DELAYS
+            elif reason not in ('SERVICE_NOT_AVAILABLE', 'INTERNAL_SERVER_ERROR'):
+                return None, None
+            hint = values.get('retry_after_seconds')
+            if hint == RETRY_AFTER_TOO_LONG:
+                return None, None
+            if type(hint) is not int or not 0 <= hint <= MAX_RETRY_AFTER:
+                hint = None
+        else:
+            reason, hint = fcm_retry_failure(exc, self._receiver)
+            if reason is None:
+                if isinstance(exc, FCMError) or failures > len(RECONNECT_DELAYS):
+                    return None, None
+                return 'registration_failed', RECONNECT_DELAYS[failures - 1]
+        delay = delays[min(failures - 1, len(delays) - 1)]
+        return reason, max(delay, hint or 0)
+
     async def _run(self):
         stage = 'storage'
         try:
             await self._load()
-            for attempt in range(MAX_CONNECTION_ATTEMPTS):
-                if self._closed or not self._eligible():
-                    return
+            registration_failures = other_failures = 0
+            while not self._closed and self._eligible():
                 self._diag['connection_attempts'] += 1
+                self._diag.update(next_retry_delay=None, retry_reason=None)
+                stage = 'cleanup'
                 try:
                     # Remove an uncertain previous association of THIS identity.
                     if self._data.get('subscription_pending'):
@@ -333,10 +368,11 @@ class V1CloudDoorbell:
                         if self._data.get('subscription_pending'):
                             raise CloudStateError()
                     stage = 'fcm_registration'
-                    self._diag['status'] = 'connecting'
+                    self._diag.update(status='connecting', registration_status='registering')
                     self._receiver = self._receiver_factory()
                     async with asyncio.timeout(START_TIMEOUT):
                         token = await self._receiver.register()
+                    registration_failures = 0
                     self._diag['registration_status'] = 'registered'
                     stage = 'vendor_subscription'
                     await self._subscribe(token)
@@ -354,6 +390,15 @@ class V1CloudDoorbell:
                     self._diag['last_error_type'] = type(exc).__name__
                     self._diag['last_error_stage'] = stage
                     self._diag['status'] = 'disconnected'
+                    if stage == 'fcm_registration':
+                        self._diag['registration_status'] = 'failed'
+                        registration_failures += 1
+                        reason, delay = self._registration_retry(exc, registration_failures)
+                    else:
+                        other_failures += 1
+                        reason = stage
+                        delay = (RECONNECT_DELAYS[other_failures - 1]
+                                 if other_failures < MAX_CONNECTION_ATTEMPTS else None)
                 finally:
                     if self._receiver:
                         self._remember_transport()
@@ -362,9 +407,12 @@ class V1CloudDoorbell:
                     self._notify()
                 if self._closed or not self._eligible():
                     return
-                if attempt < len(RECONNECT_DELAYS):
-                    await asyncio.sleep(RECONNECT_DELAYS[attempt])
-            self._diag['status'] = 'failed_reload_required'
+                if delay is None:
+                    self._diag['status'] = 'failed_reload_required'
+                    return
+                self._diag.update(status='retry_wait', retry_reason=reason, next_retry_delay=delay)
+                self._notify()
+                await asyncio.sleep(delay)
         except asyncio.CancelledError:
             raise
         except Exception as exc:
@@ -372,6 +420,7 @@ class V1CloudDoorbell:
             self._diag['last_error_type'] = type(exc).__name__
             self._diag['last_error_stage'] = stage
         finally:
+            self._diag.update(next_retry_delay=None, retry_reason=None)
             await self._unsubscribe()
             self._notify()
 

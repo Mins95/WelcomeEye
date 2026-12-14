@@ -2,6 +2,7 @@
 import asyncio
 from copy import deepcopy
 import json
+import ssl
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -9,6 +10,7 @@ import unittest
 from unittest.mock import AsyncMock, Mock, patch
 
 from load_integration import load
+from test_v1_cloud_fcm import Response, credentials, fcm
 
 cloud = load('v1_cloud')
 
@@ -217,6 +219,159 @@ class ControllerTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(controller.connected)
                 await controller.close()
                 self.assertTrue(receiver.closed)
+
+    def google_fixture(self, replies):
+        controller, _, calls, snapshots = self.fixture()
+        receivers = []
+        session = Mock()
+        session.post.side_effect = replies
+        ready = asyncio.Event()
+
+        def factory():
+            if receivers:
+                self.assertTrue(receivers[-1].diagnostics()['closed'])
+            receiver = cloud.V1CloudDoorbell._receiver_factory(controller)
+            receiver._ssl = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            receivers.append(receiver)
+
+            async def listen():
+                await receiver._state(True)
+                ready.set()
+                await asyncio.Event().wait()
+
+            receiver.run = listen
+            return receiver
+
+        controller._session = session
+        controller._receiver_factory.side_effect = factory
+        self.addAsyncCleanup(controller.close)
+        return controller, session, ready, calls, snapshots
+
+    @staticmethod
+    def checkin(identity):
+        return Response(fcm.AndroidCheckinResponse(
+            stats_ok=True, android_id=identity, security_token=456).SerializeToString())
+
+    async def test_recover_after_repeated_http_200_refusals_then_deliver_ring(self):
+        for code, delays in (
+            ('PHONE_REGISTRATION_ERROR', [60, 300, 900, 900]),
+            ('SERVICE_NOT_AVAILABLE', [5, 30, 60, 120, 300, 900, 900]),
+        ):
+            with self.subTest(code=code):
+                replies = []
+                for i in range(len(delays)):
+                    replies.extend([self.checkin(100 + i), Response(f'Error={code}'.encode())])
+                replies.extend([self.checkin(200), Response(b'token=PRIVATE_GCM_TOKEN'),
+                    Response(b'{"fid":"fid","refreshToken":"PRIVATE_REFRESH",'
+                             b'"authToken":{"token":"PRIVATE_AUTH","expiresIn":"3600s"}}'),
+                    Response(b'{"token":"PRIVATE_TOKEN"}')])
+                controller, session, ready, calls, snapshots = self.google_fixture(replies)
+                waited = []
+
+                async def wait(delay):
+                    waited.append(delay)
+                    self.assertFalse(calls or snapshots)
+                    self.assertIsNone(controller._receiver)
+                    self.assertEqual(controller.diagnostics()['retry_reason'], code)
+
+                with patch.object(cloud.asyncio, 'sleep', wait):
+                    await controller.start()
+                    await asyncio.wait_for(ready.wait(), 2)
+                self.assertEqual(waited, delays)
+                self.assertEqual(session.post.call_count, len(replies))
+                self.assertTrue(all(reply.exited for reply in replies))
+                self.assertTrue(controller.connected)
+                self.assertEqual(controller.subscription_status, 'confirmed')
+                self.assertEqual(len(calls), 2)
+                report = controller.diagnostics()
+                self.assertEqual(report['last_gcm_error'], code)
+                self.assertIsNone(report['next_retry_delay'])
+                self.assertIsNone(report['last_error_type'])
+                self.assertNotIn('PRIVATE', json.dumps(report))
+                await controller._message(self.message(), 'id', int(cloud.time.time() * 1000))
+                controller._on_ring.assert_called_once_with(1)
+                await controller.close()
+
+    async def test_unrecognized_or_permanent_refusal_stops_without_exporting_text(self):
+        for body, code in ((b'Error=INVALID_SENDER', 'INVALID_SENDER'),
+                           (b'Error=AUTHENTICATION_FAILED', 'AUTHENTICATION_FAILED'),
+                           (b'Error=PHONE_REGISTRATION_ERROR\nPRIVATE_UID', 'unknown'),
+                           (b'Error=PRIVATE_DATA', 'unknown'),
+                           (b'token=PRIVATE_TOKEN\nError=123', 'malformed_response'),
+                           (b'\xffPRIVATE_TOKEN', 'malformed_response')):
+            with self.subTest(code=code):
+                controller, session, _, calls, saves = self.google_fixture([
+                    self.checkin(123), Response(body)])
+                await controller.start()
+                await asyncio.wait_for(controller._task, 1)
+                report = controller.diagnostics()
+                self.assertEqual(report['last_gcm_error'], code)
+                self.assertEqual(report['status'], 'failed_reload_required')
+                self.assertEqual(report['fcm']['last_error'], 'registration_rejected')
+                self.assertEqual(report['fcm']['http_status'], 200)
+                self.assertEqual(report['fcm']['http_stage'], 'gcm_registration')
+                self.assertNotIn('PRIVATE', json.dumps(report))
+                self.assertEqual(session.post.call_count, 2)
+                self.assertFalse(calls or saves)
+                await controller.close()
+
+    async def test_retry_after_and_unload_during_backoff(self):
+        for status in (200, 429, 503):
+            with self.subTest(status=status):
+                reply = Response(b'Error=SERVICE_NOT_AVAILABLE', status)
+                reply.headers = {'Retry-After': '7200'}
+                controller, session, _, calls, saves = self.google_fixture([self.checkin(123), reply])
+                waiting = asyncio.Event()
+                controller._on_state = lambda: waiting.set() if controller._diag['status'] == 'retry_wait' else None
+                await controller.start()
+                await asyncio.wait_for(waiting.wait(), 1)
+                self.assertEqual(controller.diagnostics()['next_retry_delay'], 7200)
+                await controller.start()
+                await asyncio.wait_for(controller.close(), 1)
+                self.assertTrue(controller._task.done())
+                self.assertIsNone(controller.diagnostics()['next_retry_delay'])
+                self.assertEqual(session.post.call_count, 2)
+                self.assertFalse(calls or saves)
+
+    async def test_terminal_checkin_failure_or_excessive_retry_hint_stops(self):
+        slow = Response(b'Error=PHONE_REGISTRATION_ERROR')
+        slow.headers = {'Retry-After': '86401'}
+        for replies in ([self.checkin(123), slow], [Response(b'PRIVATE', 403)],
+                        [ssl.SSLCertVerificationError('PRIVATE_TLS')]):
+            with self.subTest(count=len(replies)):
+                controller, session, _, calls, saves = self.google_fixture(replies)
+                await controller.start()
+                await asyncio.wait_for(controller._task, 1)
+                report = controller.diagnostics()
+                self.assertEqual(report['status'], 'failed_reload_required')
+                self.assertIsNone(report['next_retry_delay'])
+                self.assertNotIn('PRIVATE', json.dumps(report))
+                self.assertEqual(session.post.call_count, len(replies))
+                self.assertFalse(calls or saves)
+                await controller.close()
+
+    async def test_saved_enrollment_survives_temporary_checkin_failure(self):
+        controller, session, ready, _, _ = self.google_fixture([
+            Response(b'', 503), self.checkin(123456)])
+        load_state = controller._load.side_effect
+        saved = credentials()
+        saved['fcm']['registration']['token'] = 'PRIVATE_TOKEN'
+
+        async def restore():
+            await load_state()
+            controller._data['credentials'] = deepcopy(saved)
+
+        controller._load.side_effect = restore
+        with patch.object(cloud.asyncio, 'sleep', AsyncMock()) as wait:
+            await controller.start()
+            await asyncio.wait_for(ready.wait(), 2)
+        wait.assert_awaited_once_with(5)
+        self.assertEqual(session.post.call_count, 2)
+        for call in session.post.call_args_list:
+            self.assertEqual(call.args[0], fcm.GCM_CHECKIN_URL)
+            self.assertEqual(fcm.AndroidCheckinRequest.FromString(call.kwargs['data']).id, 123456)
+        self.assertEqual(controller._data['credentials']['keys'], saved['keys'])
+        self.assertTrue(controller.connected)
 
     async def test_registration_failure_is_finite_sanitized_and_nonblocking(self):
         controller, receiver, calls, _ = self.fixture()

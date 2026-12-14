@@ -9,7 +9,7 @@ import re
 import time
 
 from .capabilities import DeviceVariant, variant_for
-from .cloud_retry import MAX_RETRY_AFTER, RETRY_AFTER_TOO_LONG, transient_transport_error
+from .cloud_retry import fcm_retry_failure
 from .connect3.channels import channel2_enabled
 from .qv_cloud_events import (
     PAYLOAD_BRANCHES, PAYLOAD_REJECTION_SUBREASONS, REQUIRED_FIELDS,
@@ -326,31 +326,7 @@ class QVCloudDoorbell:
         """Classify only known temporary failures, never exception text."""
         if isinstance(exc, QvCloudError):
             return (exc.code, exc.retry_after) if exc.transient else (None, None)
-        from .v1_cloud_fcm import FCMError
-        if isinstance(exc, FCMError):
-            if exc.reason in ('connect_timeout', 'login_timeout', 'heartbeat_timeout',
-                              'http_timeout', 'registration_timeout', 'server_closed'):
-                return exc.reason, None
-            if exc.reason == 'http_rejected' and self._receiver is not None:
-                values = self._receiver.diagnostics()
-                status = values.get('http_status')
-                if type(status) is int and (status == 429 or 500 <= status <= 599):
-                    delay = values.get('retry_after_seconds')
-                    if delay == RETRY_AFTER_TOO_LONG:
-                        return None, None
-                    return 'http_rejected', (delay if type(delay) is int
-                                             and 0 <= delay <= MAX_RETRY_AFTER else None)
-            # These wrappers include TLS/parse/storage failures too. Require
-            # a genuine socket/timeout cause rather than trusting the label.
-            if exc.reason in ('connection_failed', 'registration_failed'):
-                cause = exc.__cause__ or exc.__context__
-                if cause is not None and transient_transport_error(cause):
-                    return 'connection_failed', None
-            return None, None
-        if isinstance(exc, asyncio.IncompleteReadError) or transient_transport_error(exc):
-            return ('request_timeout' if isinstance(exc, TimeoutError)
-                    else 'connection_failed'), None
-        return None, None
+        return fcm_retry_failure(exc, self._receiver)
 
     def _retry_delay(self, failures, retry_after):
         if failures < MAX_CONNECTION_ATTEMPTS:

@@ -43,3 +43,32 @@ def transient_transport_error(exc):
         errno.EHOSTUNREACH, errno.ENETDOWN, errno.ENETRESET,
         errno.ENETUNREACH, errno.ETIMEDOUT, errno.EPIPE,
     }
+
+
+def fcm_retry_failure(exc, receiver):
+    """Classify temporary transport errors for both Google push clients."""
+    from .v1_cloud_fcm import FCMError
+    if isinstance(exc, FCMError):
+        if exc.reason in ('connect_timeout', 'login_timeout', 'heartbeat_timeout',
+                          'http_timeout', 'registration_timeout', 'server_closed'):
+            return exc.reason, None
+        if exc.reason == 'http_rejected' and receiver is not None:
+            values = receiver.diagnostics()
+            status = values.get('http_status')
+            if type(status) is int and (status == 429 or 500 <= status <= 599):
+                delay = values.get('retry_after_seconds')
+                if delay == RETRY_AFTER_TOO_LONG:
+                    return None, None
+                return 'http_rejected', (delay if type(delay) is int
+                                         and 0 <= delay <= MAX_RETRY_AFTER else None)
+        # These wrappers include TLS/parse/storage failures too. Require
+        # a genuine socket/timeout cause rather than trusting the label.
+        if exc.reason in ('connection_failed', 'registration_failed'):
+            cause = exc.__cause__ or exc.__context__
+            if cause is not None and transient_transport_error(cause):
+                return 'connection_failed', None
+        return None, None
+    if isinstance(exc, asyncio.IncompleteReadError) or transient_transport_error(exc):
+        return ('request_timeout' if isinstance(exc, TimeoutError)
+                else 'connection_failed'), None
+    return None, None
