@@ -78,7 +78,34 @@ jobs:
           docker run --rm --entrypoint python -v "$PWD:/audit:ro" \
             ghcr.io/home-assistant/home-assistant:${{ matrix.ha }} /audit/tools/verify_capture_runtime.py
 
+  ha-plan:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      reuse: ${{ steps.promotion.outputs.reuse }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check for an identical, fully tested beta
+        id: promotion
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if python tools/check_ha_promotion.py; then
+            echo 'reuse=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'Running the full Home Assistant matrix.'
+          fi
+
   r002-runtime:
+    needs: ha-plan
+    # PRs, manual runs and any uncertainty always run all versions.
+    if: ${{ !cancelled() && needs.ha-plan.outputs.reuse != 'true' }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
