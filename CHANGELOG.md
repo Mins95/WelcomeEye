@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.11 - 2026-12-16
+
+- Pinch or use the zoom buttons to enlarge live video up to 4×. Drag to pan and double-tap to toggle fullscreen. Optional Companion haptics are available in the [card editor](docs/card.md#live-viewing-on-phones-and-desktops).
+- Resume paused playback on the same connection. The card checks for a fresh frame after reconnection where supported. Switching cameras resets zoom, sound and microphone.
+- Improve audio sync after short interruptions, read missing channel counts from consistent AAC-LC headers and update WebRTC to aiortc 1.17.2.
+- Retry temporary Google registration failures for Connect V1 cloud doorbells and show the reason and next retry in diagnostics. Handle combined Firebase encryption headers.
+- [Installation, checks and rollback](docs/release-0411.md).
+
 ## 0.4.11-beta.2 - 2026-12-14
 
 - [WelcomeEye card](docs/card.md#live-viewing-on-phones-and-desktops) adds pinch zoom, panning, double-tap fullscreen and optional Companion haptics. Closing or switching cameras resets zoom and sound. Listening never starts the microphone.

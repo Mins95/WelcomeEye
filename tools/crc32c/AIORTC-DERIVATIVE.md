@@ -1,8 +1,8 @@
 # Native CRC32C builds of aiortc
 
-## WelcomeEye 0.4.11-beta.2
+## WelcomeEye 0.4.11
 
-The manifest targets `aiortc 1.17.2+welcomeeye.crc1` for the v0.4.11-beta.2 release. Before publication the local and CI checks use the rebuilt wheel.
+The stable manifest downloads `aiortc 1.17.2+welcomeeye.crc1` from v0.4.11. The wheel is byte-for-byte identical to the one built for v0.4.11-beta.2.
 The release asset and manifest pin have SHA-256 `f2ace2c60cd5db1b5db4a6e4dbfba7ee7da7e3cf2cf0920bde5231b47822a05a`.
 
 The builder starts from the [official 1.17.2 wheel](https://pypi.org/project/aiortc/1.17.2/#files).

@@ -139,7 +139,7 @@ class DerivativeTests(unittest.TestCase):
     def test_published_install_does_not_require_a_local_wheel(self):
         manifest = self.root / 'custom_components/welcomeeye_local/manifest.json'
         manifest.parent.mkdir(parents=True)
-        requirement = ('aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.11-beta.2/'
+        requirement = ('aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.11/'
                        'aiortc-1.17.2%2Bwelcomeeye.crc1-py3-none-any.whl#sha256=abc')
         manifest.write_text(json.dumps({'requirements': ['unrelated==1', requirement]}))
         self.assertFalse((self.root / 'out').exists())

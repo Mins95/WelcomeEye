@@ -77,7 +77,7 @@ class Crc32cPackagingTests(unittest.TestCase):
         manifest = json.loads((ROOT / 'custom_components/welcomeeye_local/manifest.json').read_text())
         self.assertEqual([req for req in manifest['requirements']
                           if req.startswith(('aiortc', 'crc32c', 'google-crc32c'))], [
-            'aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.11-beta.2/'
+            'aiortc@https://github.com/Mins95/WelcomeEye/releases/download/v0.4.11/'
             'aiortc-1.17.2%2Bwelcomeeye.crc1-py3-none-any.whl'
             '#sha256=f2ace2c60cd5db1b5db4a6e4dbfba7ee7da7e3cf2cf0920bde5231b47822a05a'])
 

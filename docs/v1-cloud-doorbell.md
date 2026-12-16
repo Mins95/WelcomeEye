@@ -22,9 +22,11 @@ Enabling V1 cloud also exposes **Ring image capture / Capture sur sonnerie** and
 
 Cloud opt-in sends the device UID and the separate HA receiver identity/token to the push services. Receiver credentials stay in HA's private `.storage`, outside entity attributes, events, logs and diagnostics. This storage is not encrypted at rest; treat backups as sensitive. Deduplication retains bounded hashes rather than notification text. Media and physical output commands stay local.
 
-## Registration recovery in 0.4.11-beta.1
+<a id="registration-recovery-in-0411-beta1"></a>
 
-Stable 0.4.10 stops after three connection attempts per load. In 0.4.11-beta.1, temporary Google enrollment failures can recover while HA keeps running. After `PHONE_REGISTRATION_ERROR` on a new installation, the next attempts wait 1 minute, 5 minutes, then 15 minutes each. Other temporary registration failures use increasing delays from 5 seconds to 15 minutes. A longer server retry interval takes precedence. If the server asks for more than 24 hours, automatic retries stop.
+## Registration recovery in 0.4.11
+
+In 0.4.11, temporary Google enrollment failures can recover while HA keeps running. After `PHONE_REGISTRATION_ERROR` on a new installation, the next attempts wait 1 minute, 5 minutes, then 15 minutes each. Other temporary registration failures use increasing delays from 5 seconds to 15 minutes. A longer server retry interval takes precedence. If the server asks for more than 24 hours, automatic retries stop.
 
 In the downloaded integration diagnostics, look under `v1_cloud_doorbell`. During `retry_wait`, `retry_reason` and `next_retry_delay` show the reason and scheduled delay in seconds. `last_gcm_error` keeps the last recognized refusal even after recovery. An unrecognized error is recorded as `unknown`. For `failed_reload_required`, check the reported cause before reloading. Once **Cloud connection** is connected and **Doorbell subscription** is confirmed, press the bell once and check `rings_received`.
 
